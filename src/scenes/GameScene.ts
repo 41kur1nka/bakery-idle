@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { fmt, fmtDuration, fmtTime } from '../format';
 import { GameState, PRODUCERS, BOOST_SECONDS, milestoneRange } from '../state';
-import { createTextures } from '../textures';
+import { createTextures, createUiTextures, TEX_SCALE } from '../textures';
 import { sfx, setAdPaused, setMuted } from '../audio';
 import * as ya from '../yandex';
 
@@ -49,13 +49,14 @@ type BuyMode = 1 | 10 | 'max';
 
 interface Row {
   c: Phaser.GameObjects.Container;
-  bg: Phaser.GameObjects.Graphics;
+  bg: Phaser.GameObjects.Image;
   icon: Phaser.GameObjects.Text;
   name: Phaser.GameObjects.Text;
   info: Phaser.GameObjects.Text;
-  bar: Phaser.GameObjects.Graphics;
+  barBg: Phaser.GameObjects.Image;
+  barFill: Phaser.GameObjects.Image;
   barLabel: Phaser.GameObjects.Text;
-  btn: Phaser.GameObjects.Graphics;
+  btn: Phaser.GameObjects.Image;
   btnTop: Phaser.GameObjects.Text;
   btnCost: Phaser.GameObjects.Text;
   btnIcon: Phaser.GameObjects.Image;
@@ -79,13 +80,13 @@ export class GameScene extends Phaser.Scene {
   private squish: Phaser.Tweens.Tween | null = null;
   private crumbs!: Phaser.GameObjects.Particles.ParticleEmitter;
   private boost!: Phaser.GameObjects.Container;
-  private boostBg!: Phaser.GameObjects.Graphics;
+  private boostBg!: Phaser.GameObjects.Image;
   private boostText!: Phaser.GameObjects.Text;
   private hintText!: Phaser.GameObjects.Text;
   private muteText!: Phaser.GameObjects.Text;
   private list!: Phaser.GameObjects.Container;
   private rows: Row[] = [];
-  private modeBtns: { mode: BuyMode; g: Phaser.GameObjects.Graphics; t: Phaser.GameObjects.Text }[] = [];
+  private modeBtns: { mode: BuyMode; g: Phaser.GameObjects.Image; t: Phaser.GameObjects.Text }[] = [];
 
   private buyMode: BuyMode = 1;
   private scrollY = 0;
@@ -115,6 +116,7 @@ export class GameScene extends Phaser.Scene {
 
   create() {
     createTextures(this, W, H);
+    createUiTextures(this, ROW_H);
     const cam = this.cameras.main;
     cam.setZoom(RES);
     cam.centerOn(W / 2, H / 2);
@@ -134,6 +136,15 @@ export class GameScene extends Phaser.Scene {
     PRODUCERS.forEach((_, i) => this.state.isUnlocked(i) && this.unlocked.add(i));
     this.refreshAll(true);
     this.cullRows();
+
+    // Safari может начать рисовать текст до того, как шрифт догрузится, и цифры
+    // выходят запасным шрифтом. Перерисовываем все надписи, когда шрифт готов.
+    const redraw = () => this.redrawTexts();
+    document.fonts?.ready.then(redraw).catch(() => {});
+    document.fonts?.addEventListener?.('loadingdone', redraw);
+    this.time.delayedCall(400, redraw);
+    this.time.delayedCall(1500, redraw);
+    this.events.once('shutdown', () => document.fonts?.removeEventListener?.('loadingdone', redraw));
 
     // Игра готова к взаимодействию — сообщаем Яндексу
     document.getElementById('loader')?.remove();
@@ -205,7 +216,7 @@ export class GameScene extends Phaser.Scene {
 
   private buildBoost() {
     this.boost = this.add.container(W / 2, BOOST_Y);
-    this.boostBg = this.add.graphics();
+    this.boostBg = this.add.image(-220, -38, 'boost_off').setOrigin(0).setScale(1 / TEX_SCALE);
     this.boostText = this.txt(0, 0, '', 30, '#ffffff').setOrigin(0.5);
     const zone = this.add.zone(0, 0, 440, 76).setInteractive({ useHandCursor: true });
     zone.on('pointerdown', () => this.onBoostTap());
@@ -217,11 +228,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private drawBoost(active: boolean, left: number) {
-    const g = this.boostBg;
-    g.clear();
-    const [main, shade] = active ? [0xff9a3c, 0xd0701d] : [0x8a5cd6, 0x6640a8];
-    g.fillStyle(shade, 1).fillRoundedRect(-220, -32, 440, 72, 36);
-    g.fillStyle(main, 1).fillRoundedRect(-220, -38, 440, 72, 36);
+    this.boostBg.setTexture(active ? 'boost_on' : 'boost_off');
     this.boostText.setY(-2);
     this.boostText.setText(active ? `🔥 Доход ×2 · ${fmtTime(left)}` : `▶  Доход ×2 на ${BOOST_SECONDS / 60} мин`);
   }
@@ -244,7 +251,7 @@ export class GameScene extends Phaser.Scene {
     modes.forEach((mode, i) => {
       const x = 470 + i * 84;
       const y = PANEL_TOP + 47;
-      const g2 = this.add.graphics().setDepth(3);
+      const g2 = this.add.image(x, y, 'mode_off').setScale(1 / TEX_SCALE).setDepth(3);
       const t = this.txt(x, y, mode === 'max' ? 'MAX' : `×${mode}`, 24, '#fff');
       t.setOrigin(0.5).setDepth(3);
       const z = this.add.zone(x, y, 78, 52).setDepth(3).setInteractive({ useHandCursor: true });
@@ -256,7 +263,6 @@ export class GameScene extends Phaser.Scene {
         this.refreshRows(true);
       });
       this.modeBtns.push({ mode, g: g2, t });
-      g2.setPosition(x, y);
     });
     this.drawModes();
   }
@@ -264,8 +270,7 @@ export class GameScene extends Phaser.Scene {
   private drawModes() {
     for (const b of this.modeBtns) {
       const on = b.mode === this.buyMode;
-      b.g.clear();
-      b.g.fillStyle(on ? 0xffd36b : 0x9b6a45, 1).fillRoundedRect(-38, -24, 76, 48, 24);
+      b.g.setTexture(on ? 'mode_on' : 'mode_off');
       b.t.setColor(on ? '#5a3215' : '#f5dcc0');
     }
   }
@@ -280,25 +285,24 @@ export class GameScene extends Phaser.Scene {
 
   private makeRow(index: number, y: number): Row {
     const c = this.add.container(0, y);
-    const bg = this.add.graphics();
-    bg.fillStyle(0x5e371d, 0.6).fillRoundedRect(20, 6, 680, ROW_H, 22);
-    bg.fillStyle(0xfff6e8, 1).fillRoundedRect(20, 0, 680, ROW_H, 22);
-    bg.fillStyle(0xf6e2c6, 1).fillCircle(80, ROW_H / 2, 40);
+    const k = 1 / TEX_SCALE;
+    const bg = this.add.image(20, 0, 'row_bg').setOrigin(0).setScale(k);
 
     const icon = this.txt(80, ROW_H / 2 + 2, '', 46, '#000').setOrigin(0.5);
     const name = this.txt(136, 22, '', 28, '#4a2c17');
     const info = this.txt(136, 58, '', 21, '#8a5d3b', { fontStyle: '500' });
-    const bar = this.add.graphics();
+    const barBg = this.add.image(136, 86, 'bar_bg').setOrigin(0).setScale(k);
+    const barFill = this.add.image(136, 86, 'bar_fill').setOrigin(0).setScale(k);
     const barLabel = this.txt(376, 92, '', 17, '#c07a2c').setOrigin(0, 0.5);
 
-    const btn = this.add.graphics();
+    const btn = this.add.image(BTN_X, 12, 'btn_off').setOrigin(0).setScale(k);
     const btnTop = this.txt(BTN_X + BTN_W / 2, 34, '', 18, '#fff', { fontStyle: '500' }).setOrigin(0.5);
     const btnIcon = this.add.image(BTN_X + 34, 66, 'bun_small').setScale(0.45);
     const btnCost = this.txt(BTN_X + 56, 66, '', 26, '#fff').setOrigin(0, 0.5);
 
-    c.add([bg, icon, name, info, bar, barLabel, btn, btnTop, btnIcon, btnCost]);
+    c.add([bg, icon, name, info, barBg, barFill, barLabel, btn, btnTop, btnIcon, btnCost]);
     this.list.add(c);
-    return { c, bg, icon, name, info, bar, barLabel, btn, btnTop, btnCost, btnIcon, index, lastKey: '' };
+    return { c, bg, icon, name, info, barBg, barFill, barLabel, btn, btnTop, btnCost, btnIcon, index, lastKey: '' };
   }
 
   // ---------------- ввод ----------------
@@ -338,6 +342,16 @@ export class GameScene extends Phaser.Scene {
     this.scrollY = Phaser.Math.Clamp(v, 0, this.maxScroll);
     this.list.y = LIST_TOP - this.scrollY;
     this.cullRows();
+  }
+
+  private redrawTexts() {
+    const walk = (list: Phaser.GameObjects.GameObject[]) => {
+      for (const o of list) {
+        if (o instanceof Phaser.GameObjects.Text) o.updateText();
+        else if (o instanceof Phaser.GameObjects.Container) walk(o.list);
+      }
+    };
+    walk(this.children.list);
   }
 
   /** Прячем строки, ушедшие за шапку или за низ экрана: меньше рисовать. */
@@ -385,6 +399,9 @@ export class GameScene extends Phaser.Scene {
       this.floatPool.push(t);
     }
     t.setActive(true).setVisible(true).setPosition(x, y).setAlpha(1).setColor(color).setFontSize(size).setText(s);
+    // не даём надписи вылезти за края экрана
+    const half = t.width / 2 + 26;
+    t.setX(Phaser.Math.Clamp(x, half, W - half));
     const obj = t;
     this.tweens.add({
       targets: obj,
@@ -416,7 +433,7 @@ export class GameScene extends Phaser.Scene {
 
   private buyTap(row: Row) {
     const cost = this.state.tapUpgradeCost();
-    if (this.state.data.coins < cost) return this.denied(row);
+    if (this.state.data.coins < cost) return this.denied(row, cost - this.state.data.coins);
     this.state.data.coins -= cost;
     this.state.data.tapLevel++;
     sfx.buy();
@@ -428,7 +445,7 @@ export class GameScene extends Phaser.Scene {
     if (!this.state.isUnlocked(row.index)) return this.denied(row);
     const count = this.buyCount(row.index);
     const cost = this.state.costOf(def, count);
-    if (this.state.data.coins < cost) return this.denied(row);
+    if (this.state.data.coins < cost) return this.denied(row, cost - this.state.data.coins);
 
     const before = this.state.owned(def.id);
     this.state.data.coins -= cost;
@@ -463,8 +480,10 @@ export class GameScene extends Phaser.Scene {
     this.saveLocal();
   }
 
-  private denied(row: Row) {
+  private denied(row: Row, need = 0) {
     sfx.denied();
+    const y = row.c.y + this.list.y + 20;
+    this.floatText(BTN_X + BTN_W / 2, y, need > 0 ? `Не хватает ${fmt(need)}` : 'Пока закрыто', '#ffe9c9', 24);
     this.tweens.add({ targets: row.c, x: { from: 8, to: 0 }, duration: 220, ease: 'Bounce.out' });
   }
 
@@ -682,7 +701,7 @@ export class GameScene extends Phaser.Scene {
         row.icon.setText('💪');
         row.name.setText(`Сильные руки · ур. ${this.state.data.tapLevel + 1}`);
         row.info.setText(`Сейчас за тап: +${fmt(this.state.tapPower(now))}`);
-        row.bar.clear();
+        this.setBar(row, null);
         row.barLabel.setText('');
         this.drawBtn(row, can, `+${fmt(this.state.tapGain() * this.state.mult(now))} за тап`, cost, true);
         continue;
@@ -708,7 +727,7 @@ export class GameScene extends Phaser.Scene {
         row.icon.setText('❔').setAlpha(0.5);
         row.name.setText('???');
         row.info.setText('Скоро откроется');
-        row.bar.clear();
+        this.setBar(row, null);
         row.barLabel.setText('');
         this.drawBtn(row, false, count > 1 ? `Купить ×${count}` : 'Купить', cost, true);
         continue;
@@ -720,11 +739,8 @@ export class GameScene extends Phaser.Scene {
 
       // прогресс до следующего удвоения дохода
       const { prev, next } = milestoneRange(n);
-      row.bar.clear();
       if (next !== null) {
-        const p = (n - prev) / (next - prev);
-        row.bar.fillStyle(0xecd5b5, 1).fillRoundedRect(136, 86, 230, 12, 6);
-        if (p > 0) row.bar.fillStyle(0xf0a33c, 1).fillRoundedRect(136, 86, Math.max(12, 230 * p), 12, 6);
+        this.setBar(row, (n - prev) / (next - prev));
         row.barLabel.setText(`${next} → ×2`);
       } else {
         row.barLabel.setText('');
@@ -734,12 +750,18 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /** p = null — полоски нет, иначе доля 0..1 до следующего удвоения. */
+  private setBar(row: Row, p: number | null) {
+    row.barBg.setVisible(p !== null);
+    row.barFill.setVisible(p !== null && p > 0);
+    if (p !== null && p > 0) {
+      const w = Math.max(12, 230 * Math.min(1, p)) * TEX_SCALE;
+      row.barFill.setCrop(0, 0, w, row.barFill.height);
+    }
+  }
+
   private drawBtn(row: Row, can: boolean, top: string, cost: number, _single: boolean) {
-    const g = row.btn;
-    g.clear();
-    const [main, shade] = can ? [0x5fbf4a, 0x3f8f30] : [0xd8c6b0, 0xb9a48c];
-    g.fillStyle(shade, 1).fillRoundedRect(BTN_X, 18, BTN_W, 80, 20);
-    g.fillStyle(main, 1).fillRoundedRect(BTN_X, 12, BTN_W, 80, 20);
+    row.btn.setTexture(can ? 'btn_on' : 'btn_off');
     row.btnTop.setText(top).setColor(can ? '#eaffdf' : '#8f7a65');
     row.btnCost.setText(fmt(cost)).setColor(can ? '#ffffff' : '#7a6553');
     row.btnIcon.setAlpha(can ? 1 : 0.6);

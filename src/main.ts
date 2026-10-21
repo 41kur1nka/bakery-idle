@@ -11,8 +11,12 @@ import { initYandex, loadData } from './yandex';
 window.addEventListener('contextmenu', (e) => e.preventDefault());
 
 async function loadFonts() {
-  const sample = 'Булочки 0123456789 Bakery';
-  await Promise.all([document.fonts.load(`700 32px Rubik`, sample), document.fonts.load(`500 32px Rubik`, sample)]);
+  // Отдельно кириллица и латиница с цифрами: это разные файлы шрифта
+  const samples = ['Булочки ёЁ', '0123456789 ×+−→,.:·? Bakery MAX'];
+  const jobs: Promise<unknown>[] = [];
+  for (const w of [500, 700]) for (const t of samples) jobs.push(document.fonts.load(`${w} 32px Rubik`, t));
+  await Promise.all(jobs);
+  await document.fonts.ready;
 }
 
 async function boot() {

@@ -162,3 +162,60 @@ export function createTextures(scene: Phaser.Scene, W: number, H: number) {
     c.fill();
   });
 }
+
+// ---------- Готовые «плашки» интерфейса ----------
+// Рисуются один раз в текстуру (в 1.5 раза крупнее для чёткости), вместо того
+// чтобы каждый кадр заново строить фигуры через Graphics — так заметно легче для телефона.
+
+export const TEX_SCALE = 1.5;
+
+function rr(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number, color: string) {
+  r = Math.min(r, w / 2, h / 2);
+  c.fillStyle = color;
+  c.beginPath();
+  c.moveTo(x + r, y);
+  c.arcTo(x + w, y, x + w, y + h, r);
+  c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r);
+  c.arcTo(x, y, x + w, y, r);
+  c.closePath();
+  c.fill();
+}
+
+function uiTex(scene: Phaser.Scene, key: string, w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
+  canvasTex(scene, key, Math.ceil(w * TEX_SCALE), Math.ceil(h * TEX_SCALE), (c) => {
+    c.scale(TEX_SCALE, TEX_SCALE);
+    draw(c);
+  });
+}
+
+export function createUiTextures(scene: Phaser.Scene, rowH: number) {
+  uiTex(scene, 'row_bg', 680, rowH + 6, (c) => {
+    rr(c, 0, 6, 680, rowH, 22, 'rgba(94,55,29,0.6)');
+    rr(c, 0, 0, 680, rowH, 22, '#fff6e8');
+    c.fillStyle = '#f6e2c6';
+    c.beginPath();
+    c.arc(60, rowH / 2, 40, 0, Math.PI * 2);
+    c.fill();
+  });
+  const btn = (key: string, shade: string, main: string) =>
+    uiTex(scene, key, 200, 86, (c) => {
+      rr(c, 0, 6, 200, 80, 20, shade);
+      rr(c, 0, 0, 200, 80, 20, main);
+    });
+  btn('btn_on', '#3f8f30', '#5fbf4a');
+  btn('btn_off', '#b9a48c', '#d8c6b0');
+
+  const boost = (key: string, shade: string, main: string) =>
+    uiTex(scene, key, 440, 78, (c) => {
+      rr(c, 0, 6, 440, 72, 36, shade);
+      rr(c, 0, 0, 440, 72, 36, main);
+    });
+  boost('boost_off', '#6640a8', '#8a5cd6');
+  boost('boost_on', '#d0701d', '#ff9a3c');
+
+  uiTex(scene, 'mode_on', 76, 48, (c) => rr(c, 0, 0, 76, 48, 24, '#ffd36b'));
+  uiTex(scene, 'mode_off', 76, 48, (c) => rr(c, 0, 0, 76, 48, 24, '#9b6a45'));
+  uiTex(scene, 'bar_bg', 230, 12, (c) => rr(c, 0, 0, 230, 12, 6, '#ecd5b5'));
+  uiTex(scene, 'bar_fill', 230, 12, (c) => rr(c, 0, 0, 230, 12, 6, '#f0a33c'));
+}
