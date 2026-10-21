@@ -4,9 +4,10 @@ import {
   GameState, PRODUCERS, BOOST_SECONDS, milestoneRange,
   GOLDEN_FIRST_SECONDS, GOLDEN_MIN_SECONDS, GOLDEN_MAX_SECONDS, GOLDEN_LIFETIME_SECONDS,
   GOLDEN_FRENZY_CHANCE, FRENZY_MULT, FRENZY_SECONDS, LEVELS, LEVEL_BONUS,
+  FINDS, RARITY, FIND_CHANCE, type FindDef,
 } from '../state';
 import { ensureQuest, questProgress, questText, claimQuest } from '../quests';
-import { createTextures, createUiTextures, ensureBgTexture, ensurePastryTexture, TEX_SCALE } from '../textures';
+import { createTextures, createUiTextures, ensureBgTexture, ensurePastryTexture, ensureThumb, TEX_SCALE } from '../textures';
 import { sfx, setAdPaused, setMuted } from '../audio';
 import * as ya from '../yandex';
 
@@ -87,6 +88,7 @@ export class GameScene extends Phaser.Scene {
   private nextGoldenAt = Date.now() + GOLDEN_FIRST_SECONDS * 1000;
   private frenzyWasActive = false;
   private bgImage!: Phaser.GameObjects.Image;
+  private bookDot!: Phaser.GameObjects.Arc;
   /** окно офлайн-дохода показывается раньше окна нового уровня */
   private started = false;
   private badge!: { ring: Phaser.GameObjects.Graphics; num: Phaser.GameObjects.Text; key: string };
@@ -244,6 +246,12 @@ export class GameScene extends Phaser.Scene {
     const badgeZone = this.add.zone(60, 62, 90, 100).setInteractive({ useHandCursor: true });
     badgeZone.on('pointerdown', () => this.showLevelInfo());
     this.badge = { ring, num, key: '' };
+
+    // коллекция
+    const bookBg = this.add.circle(582, 56, 30, 0xffffff, 0.55).setInteractive({ useHandCursor: true });
+    this.txt(582, 56, '📖', 30, '#000').setOrigin(0.5);
+    this.bookDot = this.add.circle(604, 34, 9, 0xe03131).setStrokeStyle(3, 0xffffff).setVisible(false);
+    bookBg.on('pointerdown', () => this.showCollection());
 
     const muteBg = this.add.circle(660, 56, 34, 0xffffff, 0.55).setInteractive({ useHandCursor: true });
     this.muteText = this.txt(660, 56, '', 34, '#000').setOrigin(0.5);
@@ -405,6 +413,160 @@ export class GameScene extends Phaser.Scene {
     c.add([shade, g, t, img, ...(q ? [q] : []), bar, body, btnG, btnT, zone]);
     c.setAlpha(0);
     this.tweens.add({ targets: c, alpha: 1, duration: 200 });
+  }
+
+  // ---------------- коллекция ----------------
+
+  /** Заготовка окна: затемнение + панель. Возвращает контейнер и функцию закрытия. */
+  private openPanel(top: number, height: number) {
+    ya.gameplayStop();
+    const dy = Math.round((H - 1280) / 2);
+    const c = this.add.container(0, dy).setDepth(100);
+    this.modal = c;
+    const shade = this.add.rectangle(W / 2, H / 2 - dy, W, H, 0x2b160a, 0.6).setInteractive();
+    const g = this.add.graphics();
+    g.fillStyle(0x5e371d, 1).fillRoundedRect(20, top + 10, W - 40, height, 36);
+    g.fillStyle(0xfff6e8, 1).fillRoundedRect(20, top, W - 40, height, 36);
+    c.add([shade, g]);
+    const close = () => {
+      c.destroy();
+      this.modal = null;
+      this.lastTick = Date.now();
+      this.refreshAll(true);
+      ya.gameplayStart();
+    };
+    return { c, close, shade };
+  }
+
+  private button(c: Phaser.GameObjects.Container, x: number, y: number, w: number, label: string, main: number, shade: number, onTap: () => void) {
+    const g = this.add.graphics();
+    g.fillStyle(shade, 1).fillRoundedRect(x - w / 2, y - 26, w, 60, 30);
+    g.fillStyle(main, 1).fillRoundedRect(x - w / 2, y - 32, w, 60, 30);
+    const t = this.txt(x, y - 3, label, 26, '#fff', {}, w - 40).setOrigin(0.5);
+    const z = this.add.zone(x, y, w, 66).setInteractive({ useHandCursor: true });
+    z.on('pointerdown', onTap);
+    c.add([g, t, z]);
+  }
+
+  private showFindPopup(f: FindDef) {
+    if (this.modal) return;
+    sfx.milestone();
+    const { c, close } = this.openPanel(300, 640);
+    const r = RARITY[f.rarity];
+    const total = FINDS.reduce((a, x) => a + (this.state.data.finds.includes(x.id) ? x.bonus : 0), 0);
+    c.add([
+      this.txt(W / 2, 360, 'Новая находка!', 40, '#5a3215', {}, 600).setOrigin(0.5),
+      this.txt(W / 2, 410, `${r.name[0].toUpperCase()}${r.name.slice(1)} выпечка`, 24, r.color, {}, 600).setOrigin(0.5),
+      this.txt(W / 2, 520, f.icon, 120, '#000').setOrigin(0.5),
+      this.txt(W / 2, 630, f.name, 34, '#4a2c17', {}, 600).setOrigin(0.5),
+      this.txt(W / 2, 680, `+${Math.round(f.bonus * 100)}% к доходу навсегда`, 26, '#2f9e44', {}, 600).setOrigin(0.5),
+      this.txt(W / 2, 722, `Коллекция: ${this.state.data.finds.length}/${FINDS.length} · всего +${Math.round(total * 100)}%`, 22, '#8a5d3b', { fontStyle: '500' }, 600).setOrigin(0.5),
+    ]);
+    this.button(c, W / 2, 800, 440, 'Открыть коллекцию', 0x8a5cd6, 0x6640a8, () => {
+      sfx.click();
+      close();
+      this.showCollection();
+    });
+    this.button(c, W / 2, 875, 440, 'Отлично!', 0x5fbf4a, 0x3f8f30, () => {
+      sfx.click();
+      close();
+    });
+    c.setAlpha(0);
+    this.tweens.add({ targets: c, alpha: 1, duration: 200 });
+  }
+
+  private showCollection() {
+    if (this.modal || this.adPlaying) return;
+    sfx.click();
+    const d = this.state.data;
+    d.seenFinds = d.finds.length;
+    const { c, close } = this.openPanel(70, 1140);
+    const k = 1 / TEX_SCALE;
+
+    c.add(this.txt(W / 2, 128, 'Коллекция', 40, '#5a3215').setOrigin(0.5));
+    const x = this.txt(655, 112, '✕', 34, '#8a5d3b').setOrigin(0.5);
+    const xz = this.add.zone(655, 112, 80, 80).setInteractive({ useHandCursor: true });
+    xz.on('pointerdown', () => {
+      sfx.click();
+      close();
+    });
+    c.add([x, xz]);
+
+    // строка с описанием выбранной карточки
+    const detail = this.txt(W / 2, 1058, 'Нажми на карточку, чтобы узнать подробнее', 22, '#8a5d3b', { fontStyle: '500', align: 'center' }, 640).setOrigin(0.5);
+    c.add(detail);
+    const pick = (text: string) => {
+      sfx.click();
+      detail.setText(text).setColor('#4a2c17');
+    };
+
+    // --- выпечка пекарни ---
+    const lvl = d.level;
+    c.add(this.txt(46, 192, `Выпечка пекарни · ${lvl}/${LEVELS.length}`, 26, '#5a3215', {}, 420).setOrigin(0, 0.5));
+    c.add(this.txt(674, 192, `+${Math.round(LEVEL_BONUS * 100 * (lvl - 1))}% к доходу`, 22, '#2f9e44', {}, 220).setOrigin(1, 0.5));
+    LEVELS.forEach((L, i) => {
+      const cx = 36 + 60 + (i % 5) * 132;
+      const cy = 286 + Math.floor(i / 5) * 146;
+      const open = i < lvl;
+      const bg = this.add.image(cx, cy, open ? 'card_p' : 'card_p_lock').setScale(k);
+      const img = this.add.image(cx, cy - 20, ensureThumb(this, L.key)).setScale(0.58);
+      const items: Phaser.GameObjects.GameObject[] = [bg, img];
+      if (!open) {
+        img.setTint(0x5a3215).setAlpha(0.3);
+        items.push(this.txt(cx, cy - 20, '?', 44, '#fff6e8', { stroke: '#8a5d3b', strokeThickness: 6 }).setOrigin(0.5));
+      }
+      items.push(
+        this.txt(cx, cy + 44, open ? L.pastry : `Ур. ${i + 1}`, 16, open ? '#4a2c17' : '#9b7b5e', { align: 'center', wordWrap: { width: 104 }, lineSpacing: -3 }, 108).setOrigin(0.5),
+      );
+      const z = this.add.zone(cx, cy, 120, 132).setInteractive({ useHandCursor: true });
+      z.on('pointerdown', () =>
+        pick(open ? `${L.pastry} — уровень ${i + 1}, «${L.name}»` : `Откроется на уровне ${i + 1}: испеки всего ${fmt(L.need)}`),
+      );
+      items.push(z);
+      c.add(items);
+    });
+
+    // --- редкие находки ---
+    const have = FINDS.filter((f) => d.finds.includes(f.id));
+    const bonus = have.reduce((a, f) => a + f.bonus, 0);
+    c.add(this.txt(46, 512, `Редкие находки · ${have.length}/${FINDS.length}`, 26, '#5a3215', {}, 420).setOrigin(0, 0.5));
+    c.add(this.txt(674, 512, `+${Math.round(bonus * 100)}% к доходу`, 22, '#2f9e44', {}, 220).setOrigin(1, 0.5));
+    FINDS.forEach((f, i) => {
+      const cx = 39 + 75 + (i % 4) * 164;
+      const cy = 615 + Math.floor(i / 4) * 160;
+      const open = d.finds.includes(f.id);
+      const r = RARITY[f.rarity];
+      const bg = this.add.image(cx, cy, open ? `card_${f.rarity}` : `card_lock_${f.rarity}`).setScale(k);
+      const items: Phaser.GameObjects.GameObject[] = [bg];
+      if (open) {
+        items.push(this.txt(cx, cy - 18, f.icon, 60, '#000').setOrigin(0.5));
+        // длинные названия переносятся на вторую строку
+        items.push(
+          this.txt(cx, cy + 46, f.name, 16, '#4a2c17', { align: 'center', wordWrap: { width: 132 }, lineSpacing: -2 }, 134).setOrigin(0.5),
+        );
+      } else {
+        items.push(this.txt(cx, cy - 16, '?', 56, '#fff6e8', { stroke: r.color, strokeThickness: 6 }).setOrigin(0.5));
+        items.push(this.txt(cx, cy + 46, r.name, 16, r.color, {}, 134).setOrigin(0.5));
+      }
+      const z = this.add.zone(cx, cy, 150, 150).setInteractive({ useHandCursor: true });
+      z.on('pointerdown', () =>
+        pick(
+          open
+            ? `${f.name} · ${r.name} · +${Math.round(f.bonus * 100)}% к доходу`
+            : `Ещё не найдено (${r.name}). Ищи в золотых булочках!`,
+        ),
+      );
+      items.push(z);
+      c.add(items);
+    });
+
+    this.button(c, W / 2, 1140, 360, 'Закрыть', 0x5fbf4a, 0x3f8f30, () => {
+      sfx.click();
+      close();
+    });
+    c.setAlpha(0);
+    this.tweens.add({ targets: c, alpha: 1, duration: 200 });
+    this.refreshAll(true);
   }
 
   // ---------------- задания ----------------
@@ -993,7 +1155,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** force — только для тестов: выбрать награду явно. */
-  private catchGolden(x: number, y: number, force?: 'coins' | 'frenzy') {
+  private catchGolden(x: number, y: number, force?: 'coins' | 'frenzy' | 'find') {
     const now = Date.now();
     this.state.data.golden++;
     sfx.golden();
@@ -1013,6 +1175,15 @@ export class GameScene extends Phaser.Scene {
     }
     this.scheduleGolden();
 
+    // находка: первая золотая булка — всегда, дальше с шансом, пока коллекция не собрана
+    const wantFind = force ? force === 'find' : this.state.data.finds.length === 0 || Math.random() < FIND_CHANCE;
+    const find = wantFind ? this.state.pickFind(Math.random(), Math.random()) : null;
+    if (find) {
+      this.state.data.finds.push(find.id);
+      this.showFindPopup(find);
+      this.saveLocal();
+      return;
+    }
     const frenzy = force ? force === 'frenzy' : this.state.frenzyLeft(now) <= 0 && Math.random() < GOLDEN_FRENZY_CHANCE;
     if (frenzy) {
       this.state.frenzyUntil = now + FRENZY_SECONDS * 1000;
@@ -1115,6 +1286,7 @@ export class GameScene extends Phaser.Scene {
   private refreshAll(force: boolean) {
     this.refreshHeader();
     this.refreshBadge(force);
+    this.bookDot?.setVisible(this.state.data.finds.length > this.state.data.seenFinds);
     this.checkLevelUp();
     this.refreshQuest(force);
     this.refreshBoost();

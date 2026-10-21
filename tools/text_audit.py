@@ -71,6 +71,20 @@ async def main():
                     await pg.evaluate("(t)=>{%s.toast(t)}"%S, t); await pg.wait_for_timeout(120)
                     problems += await pg.evaluate(CHECK, L+'/тост')
                     await pg.wait_for_timeout(300)
+                # находка и коллекция
+                await pg.evaluate("()=>{%s.catchGolden(360,400,'find')}"%S); await pg.wait_for_timeout(200)
+                problems += await pg.evaluate(CHECK, L+'/окно находки')
+                if name=='iphone': await pg.screenshot(path=OUT+f'a_{scen}_find.png')
+                await pg.evaluate("()=>{const s=%s; if(s.modal){s.modal.destroy(); s.modal=null}}"%S)
+                for fill in ([], 'all'):
+                    await pg.evaluate("(f)=>{const s=%s; if(f==='all'){s.state.data.finds=['cookie','pancakes','waffle','toast','baguette','fortune','bagel','cheesecake','creme','mooncake','birthday','honey']} s.showCollection()}"%S, fill)
+                    await pg.wait_for_timeout(250)
+                    problems += await pg.evaluate(CHECK, L+'/коллекция '+str(fill))
+                    if name=='iphone': await pg.screenshot(path=OUT+f'a_{scen}_coll{"_all" if fill else ""}.png')
+                    # длинное описание карточки
+                    await pg.evaluate("()=>{const s=%s; const z=s.modal.list.filter(o=>o.type==='Zone'); z[z.length-2].emit('pointerdown'); z[5].emit('pointerdown')}"%S)
+                    problems += await pg.evaluate(CHECK, L+'/описание карточки')
+                    await pg.evaluate("()=>{const s=%s; if(s.modal){s.modal.destroy(); s.modal=null}}"%S)
                 await pg.evaluate("()=>{%s.floatText(700,600,'Не хватает 1,23 квдр','#fff',24)}"%S)
                 problems += await pg.evaluate(CHECK, L+'/всплывашка')
                 if errs: problems.append(L+' ОШИБКИ JS: '+'; '.join(errs))

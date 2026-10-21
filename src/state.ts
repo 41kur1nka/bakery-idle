@@ -51,6 +51,42 @@ export const LEVEL_BONUS = 0.1;
 /** Подарок за новый уровень = доход за столько секунд. */
 export const LEVEL_GIFT_SECONDS = 300;
 
+// Редкие находки из золотой булочки: каждая навсегда добавляет к доходу
+export type Rarity = 'common' | 'rare' | 'legend';
+
+export interface FindDef {
+  id: string;
+  name: string;
+  icon: string;
+  rarity: Rarity;
+  /** доля к доходу: 0.02 = +2% */
+  bonus: number;
+}
+
+export const FINDS: FindDef[] = [
+  { id: 'cookie', name: 'Овсяное печенье', icon: '🍪', rarity: 'common', bonus: 0.02 },
+  { id: 'pancakes', name: 'Блинчики', icon: '🥞', rarity: 'common', bonus: 0.02 },
+  { id: 'waffle', name: 'Вафли', icon: '🧇', rarity: 'common', bonus: 0.02 },
+  { id: 'toast', name: 'Тостовый хлеб', icon: '🍞', rarity: 'common', bonus: 0.02 },
+  { id: 'baguette', name: 'Багет', icon: '🥖', rarity: 'common', bonus: 0.02 },
+  { id: 'fortune', name: 'Печенье с предсказанием', icon: '🥠', rarity: 'common', bonus: 0.02 },
+  { id: 'bagel', name: 'Бейгл', icon: '🥯', rarity: 'rare', bonus: 0.04 },
+  { id: 'cheesecake', name: 'Чизкейк', icon: '🍰', rarity: 'rare', bonus: 0.04 },
+  { id: 'creme', name: 'Крем-брюле', icon: '🍮', rarity: 'rare', bonus: 0.04 },
+  { id: 'mooncake', name: 'Лунный пряник', icon: '🥮', rarity: 'rare', bonus: 0.04 },
+  { id: 'birthday', name: 'Праздничный торт', icon: '🎂', rarity: 'legend', bonus: 0.08 },
+  { id: 'honey', name: 'Медовик', icon: '🍯', rarity: 'legend', bonus: 0.08 },
+];
+
+export const RARITY: Record<Rarity, { name: string; weight: number; color: string }> = {
+  common: { name: 'обычная', weight: 60, color: '#4f8fd6' },
+  rare: { name: 'редкая', weight: 30, color: '#9b59d0' },
+  legend: { name: 'легендарная', weight: 10, color: '#e09a00' },
+};
+
+/** Шанс, что золотая булочка принесёт находку (пока коллекция не собрана). */
+export const FIND_CHANCE = 0.25;
+
 export const COST_GROWTH = 1.15;
 /** На каждой отметке доход этого улучшения удваивается. */
 export const MILESTONES = [10, 25, 50, 100, 150, 200, 250, 300, 400, 500];
@@ -89,6 +125,10 @@ export interface SaveData {
   taps: number;
   /** сколько золотых булочек поймано */
   golden: number;
+  /** id найденных редких находок */
+  finds: string[];
+  /** сколько находок игрок уже видел в коллекции (для красной точки) */
+  seenFinds: number;
   /** последний уровень пекарни, о котором игрок узнал (для окна «Новый уровень!») */
   level: number;
   /** активное задание (проверяется в quests.ts) */
@@ -109,6 +149,8 @@ export function newSave(): SaveData {
     taps: 0,
     golden: 0,
     level: 1,
+    finds: [],
+    seenFinds: 0,
     quest: null,
     questsDone: 0,
   };
@@ -135,6 +177,10 @@ export function normalizeSave(raw: unknown): SaveData | null {
     muted: !!r.muted,
     taps: Math.max(0, Math.floor(num(r.taps, 0))),
     golden: Math.max(0, Math.floor(num(r.golden, 0))),
+    finds: Array.isArray(r.finds)
+      ? [...new Set(r.finds.filter((id): id is string => typeof id === 'string' && FINDS.some((f) => f.id === id)))]
+      : [],
+    seenFinds: Math.max(0, Math.floor(num(r.seenFinds, 0))),
     level: Math.min(LEVELS.length, Math.max(1, Math.floor(num(r.level, 1)))),
     quest: (r.quest as Quest | undefined) ?? null,
     questsDone: Math.max(0, Math.floor(num(r.questsDone, 0))),
@@ -170,7 +216,7 @@ export class GameState {
 
   producerRate(def: ProducerDef): number {
     const n = this.owned(def.id);
-    return def.baseRate * n * milestoneMult(n) * this.levelMult();
+    return def.baseRate * n * milestoneMult(n) * this.levelMult() * this.collectMult();
   }
 
   /** Уровень пекарни (с 1) по всем испечённым булкам. */
@@ -178,6 +224,35 @@ export class GameState {
     let l = 1;
     for (let i = 0; i < LEVELS.length; i++) if (this.data.totalEarned >= LEVELS[i].need) l = i + 1;
     return l;
+  }
+
+  /** Бонус к доходу от найденных редкостей. */
+  collectMult(): number {
+    let b = 0;
+    for (const f of FINDS) if (this.data.finds.includes(f.id)) b += f.bonus;
+    return 1 + b;
+  }
+
+  /**
+   * Выбрать новую находку (r — случайное число 0..1). Редкость выбирается по весам
+   * среди ещё не найденных, повторов не бывает. null — коллекция собрана.
+   */
+  pickFind(r: number, r2: number = r): FindDef | null {
+    const missing = FINDS.filter((f) => !this.data.finds.includes(f.id));
+    if (!missing.length) return null;
+    const rarities = (['common', 'rare', 'legend'] as Rarity[]).filter((k) => missing.some((f) => f.rarity === k));
+    const total = rarities.reduce((a, k) => a + RARITY[k].weight, 0);
+    let x = r * total;
+    let pick: Rarity = rarities[rarities.length - 1];
+    for (const k of rarities) {
+      if (x < RARITY[k].weight) {
+        pick = k;
+        break;
+      }
+      x -= RARITY[k].weight;
+    }
+    const pool = missing.filter((f) => f.rarity === pick);
+    return pool[Math.min(pool.length - 1, Math.floor(r2 * pool.length))];
   }
 
   levelMult(): number {
@@ -202,7 +277,7 @@ export class GameState {
   producerGain(def: ProducerDef, count: number): number {
     const n = this.owned(def.id);
     const m = n + count;
-    return (def.baseRate * m * milestoneMult(m) - def.baseRate * n * milestoneMult(n)) * this.levelMult();
+    return (def.baseRate * m * milestoneMult(m) - def.baseRate * n * milestoneMult(n)) * this.levelMult() * this.collectMult();
   }
 
   /** На сколько вырастет сила тапа после следующего улучшения (без буста). */

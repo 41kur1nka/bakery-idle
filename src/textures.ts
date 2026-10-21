@@ -151,6 +151,14 @@ export function ensureBgTexture(scene: Phaser.Scene, level: number, W: number, H
   return key;
 }
 
+/** Маленькая картинка выпечки для коллекции (180×153). */
+export function ensureThumb(scene: Phaser.Scene, key: string): string {
+  const tkey = `thumb_${key}`;
+  const draw = key === 'bun' ? (c: CanvasRenderingContext2D, w: number, h: number) => drawBun(c, w, h) : PASTRY_DRAW[key];
+  if (draw) canvasTex(scene, tkey, 180, 153, (c) => draw(c, 180, 153));
+  return tkey;
+}
+
 /** Текстура главной выпечки создаётся только когда нужна — экономим память телефона. */
 export function ensurePastryTexture(scene: Phaser.Scene, key: string) {
   const draw = PASTRY_DRAW[key];
@@ -279,6 +287,28 @@ export function createUiTextures(scene: Phaser.Scene, rowH: number) {
     rr(c, 0, 5, 620, 64, 32, '#3f8f30');
     rr(c, 0, 0, 620, 64, 32, '#5fbf4a');
   });
+  // карточки коллекции
+  uiTex(scene, 'card_p', 120, 136, (c) => {
+    rr(c, 0, 4, 120, 132, 18, 'rgba(94,55,29,0.25)');
+    rr(c, 0, 0, 120, 132, 18, '#fff6e8');
+  });
+  uiTex(scene, 'card_p_lock', 120, 136, (c) => {
+    rr(c, 0, 4, 120, 132, 18, 'rgba(94,55,29,0.25)');
+    rr(c, 0, 0, 120, 132, 18, '#e9d6bd');
+  });
+  const card = (key: string, border: string, fill: string) =>
+    uiTex(scene, key, 150, 154, (c) => {
+      rr(c, 0, 4, 150, 150, 20, 'rgba(94,55,29,0.25)');
+      rr(c, 0, 0, 150, 150, 20, border);
+      rr(c, 5, 5, 140, 140, 16, fill);
+    });
+  card('card_common', '#4f8fd6', '#fff6e8');
+  card('card_rare', '#9b59d0', '#fff6e8');
+  card('card_legend', '#e09a00', '#fff6e8');
+  card('card_lock_common', '#a9c4e6', '#e9d6bd');
+  card('card_lock_rare', '#c9a8e3', '#e9d6bd');
+  card('card_lock_legend', '#f0cf7a', '#e9d6bd');
+
   uiTex(scene, 'qbar_bg', 330, 10, (c) => rr(c, 0, 0, 330, 10, 5, '#ecd5b5'));
   uiTex(scene, 'qbar_fill', 330, 10, (c) => rr(c, 0, 0, 330, 10, 5, '#f0a33c'));
   uiTex(scene, 'bar_fill', 230, 12, (c) => rr(c, 0, 0, 230, 12, 6, '#f0a33c'));

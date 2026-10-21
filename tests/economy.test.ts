@@ -2,7 +2,7 @@
 import { fmt } from '../src/format.ts';
 import {
   GameState, PRODUCERS, COST_GROWTH, MILESTONES, OFFLINE_MAX_SECONDS, OFFLINE_SHARE,
-  milestoneMult, newSave, normalizeSave, FRENZY_MULT, GOLDEN_COINS_SECONDS, LEVELS, LEVEL_BONUS,
+  milestoneMult, newSave, normalizeSave, FRENZY_MULT, GOLDEN_COINS_SECONDS, LEVELS, LEVEL_BONUS, FINDS,
 } from '../src/state.ts';
 
 let failed = 0;
@@ -159,7 +159,35 @@ for (let e = 0; e < 60; e++) {
 }
 check(fmt(1234) === '1,23 тыс' && fmt(12000) === '12 тыс' && fmt(1.5e33) === '1,5 децл', 'примеры записи чисел');
 
-// 12. Битые сохранения не ломают игру
+// 12. Коллекция редких находок
+{
+  const s = new GameState(newSave());
+  s.data.owned.oven = 10;
+  const r0 = s.baseRate();
+  check(s.collectMult() === 1, 'без находок нет бонуса');
+  const seen = new Set<string>();
+  for (let i = 0; i < FINDS.length; i++) {
+    const f = s.pickFind(Math.random(), Math.random())!;
+    check(!!f && !s.data.finds.includes(f.id), `находка №${i + 1} новая`);
+    s.data.finds.push(f.id);
+    seen.add(f.id);
+  }
+  check(seen.size === FINDS.length && s.pickFind(0.5) === null, 'все 12 находок без повторов, потом null');
+  check(near(s.collectMult(), 1.44) && near(s.baseRate(), r0 * 1.44), 'вся коллекция даёт +44%');
+  const gain = s.producerGain(PRODUCERS[1], 1);
+  const before = s.baseRate();
+  s.data.owned.oven++;
+  check(near(s.baseRate() - before, gain), 'прибавка на кнопке учитывает коллекцию');
+  // частоты редкостей примерно по весам
+  const cnt: Record<string, number> = { common: 0, rare: 0, legend: 0 };
+  const fresh = new GameState(newSave());
+  for (let i = 0; i < 10000; i++) cnt[fresh.pickFind(Math.random(), Math.random())!.rarity]++;
+  check(cnt.common > 5500 && cnt.common < 6500 && cnt.legend > 700 && cnt.legend < 1300, `редкости по весам: ${JSON.stringify(cnt)}`);
+  const ns = normalizeSave({ finds: ['bagel', 'bagel', 'nope', 5] })!;
+  check(ns.finds.length === 1 && ns.finds[0] === 'bagel', 'находки в сохранении чистятся');
+}
+
+// 13. Битые сохранения не ломают игру
 check(normalizeSave(null) === null, 'пустое сохранение');
 const fixed = normalizeSave({ coins: 'abc', owned: { oven: -5, baker: 2.7 } })!;
 check(fixed.coins === 0 && fixed.owned.oven === 0 && fixed.owned.baker === 2, 'починка битого сохранения');
