@@ -23,6 +23,34 @@ export const PRODUCERS: ProducerDef[] = [
   { id: 'space', name: 'Космопекарня', icon: '🚀', baseCost: 75_000_000_000, baseRate: 1_600_000 },
 ];
 
+// Уровни пекарни: растут от всех булок, испечённых за всё время
+export interface LevelDef {
+  name: string;
+  pastry: string;
+  /** ключ текстуры главной выпечки */
+  key: string;
+  /** сколько всего булок нужно испечь */
+  need: number;
+}
+
+export const LEVELS: LevelDef[] = [
+  { name: 'Домашняя кухня', pastry: 'Булочка', key: 'bun', need: 0 },
+  { name: 'Хлебная лавка', pastry: 'Батон', key: 'p_baton', need: 2_000 },
+  { name: 'Пекарня у дома', pastry: 'Крендель', key: 'p_pretzel', need: 25_000 },
+  { name: 'Французская пекарня', pastry: 'Круассан', key: 'p_croissant', need: 300_000 },
+  { name: 'Пончиковая', pastry: 'Пончик', key: 'p_donut', need: 4_000_000 },
+  { name: 'Кондитерская', pastry: 'Капкейк', key: 'p_cupcake', need: 60_000_000 },
+  { name: 'Семейная пекарня', pastry: 'Пирог', key: 'p_pie', need: 1_000_000_000 },
+  { name: 'Кондитерский дом', pastry: 'Торт', key: 'p_cake', need: 20_000_000_000 },
+  { name: 'Свадебный салон', pastry: 'Свадебный торт', key: 'p_wedding', need: 500_000_000_000 },
+  { name: 'Королевская пекарня', pastry: 'Королевский торт', key: 'p_royal', need: 15_000_000_000_000 },
+];
+
+/** Каждый уровень пекарни навсегда добавляет столько к доходу. */
+export const LEVEL_BONUS = 0.1;
+/** Подарок за новый уровень = доход за столько секунд. */
+export const LEVEL_GIFT_SECONDS = 300;
+
 export const COST_GROWTH = 1.15;
 /** На каждой отметке доход этого улучшения удваивается. */
 export const MILESTONES = [10, 25, 50, 100, 150, 200, 250, 300, 400, 500];
@@ -61,6 +89,8 @@ export interface SaveData {
   taps: number;
   /** сколько золотых булочек поймано */
   golden: number;
+  /** последний уровень пекарни, о котором игрок узнал (для окна «Новый уровень!») */
+  level: number;
   /** активное задание (проверяется в quests.ts) */
   quest: Quest | null;
   questsDone: number;
@@ -78,6 +108,7 @@ export function newSave(): SaveData {
     muted: false,
     taps: 0,
     golden: 0,
+    level: 1,
     quest: null,
     questsDone: 0,
   };
@@ -104,6 +135,7 @@ export function normalizeSave(raw: unknown): SaveData | null {
     muted: !!r.muted,
     taps: Math.max(0, Math.floor(num(r.taps, 0))),
     golden: Math.max(0, Math.floor(num(r.golden, 0))),
+    level: Math.min(LEVELS.length, Math.max(1, Math.floor(num(r.level, 1)))),
     quest: (r.quest as Quest | undefined) ?? null,
     questsDone: Math.max(0, Math.floor(num(r.questsDone, 0))),
   };
@@ -138,14 +170,39 @@ export class GameState {
 
   producerRate(def: ProducerDef): number {
     const n = this.owned(def.id);
-    return def.baseRate * n * milestoneMult(n);
+    return def.baseRate * n * milestoneMult(n) * this.levelMult();
+  }
+
+  /** Уровень пекарни (с 1) по всем испечённым булкам. */
+  level(): number {
+    let l = 1;
+    for (let i = 0; i < LEVELS.length; i++) if (this.data.totalEarned >= LEVELS[i].need) l = i + 1;
+    return l;
+  }
+
+  levelMult(): number {
+    return 1 + LEVEL_BONUS * (this.level() - 1);
+  }
+
+  /** Прогресс до следующего уровня: p от 0 до 1, left — сколько ещё напечь. */
+  levelProgress(): { level: number; p: number; left: number; max: boolean } {
+    const l = this.level();
+    if (l >= LEVELS.length) return { level: l, p: 1, left: 0, max: true };
+    const from = LEVELS[l - 1].need;
+    const to = LEVELS[l].need;
+    const t = this.data.totalEarned;
+    return { level: l, p: Math.min(1, Math.max(0, (t - from) / (to - from))), left: Math.max(0, to - t), max: false };
+  }
+
+  levelGift(now: number): number {
+    return Math.max(this.baseRate() * this.mult(now) * LEVEL_GIFT_SECONDS, LEVELS[Math.min(this.level(), LEVELS.length) - 1].need * 0.1, 50);
   }
 
   /** На сколько вырастет доход в секунду, если купить ещё count штук (с учётом удвоений). */
   producerGain(def: ProducerDef, count: number): number {
     const n = this.owned(def.id);
     const m = n + count;
-    return def.baseRate * m * milestoneMult(m) - def.baseRate * n * milestoneMult(n);
+    return (def.baseRate * m * milestoneMult(m) - def.baseRate * n * milestoneMult(n)) * this.levelMult();
   }
 
   /** На сколько вырастет сила тапа после следующего улучшения (без буста). */

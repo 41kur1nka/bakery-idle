@@ -1,0 +1,11 @@
+<!doctype html><html><body style="margin:0;background:#f8c890">
+<div id="g" style="display:grid;grid-template-columns:repeat(5,285px);gap:6px"></div>
+<script type="module">
+import { PASTRY_DRAW } from '../src/pastries.ts';
+for (const [k, f] of Object.entries(PASTRY_DRAW)) {
+  const cv = document.createElement('canvas'); cv.width = 570; cv.height = 485;
+  cv.style.width = '285px'; cv.style.background = '#ffe7c4';
+  f(cv.getContext('2d'), 570, 485); document.getElementById('g').appendChild(cv);
+}
+document.body.dataset.ready = '1';
+</script></body></html>

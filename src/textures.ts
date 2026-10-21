@@ -1,5 +1,6 @@
 // Вся графика рисуется кодом на canvas — без внешних картинок.
 import Phaser from 'phaser';
+import { PASTRY_DRAW } from './pastries';
 
 function canvasTex(scene: Phaser.Scene, key: string, w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
   if (scene.textures.exists(key)) return;
@@ -112,12 +113,29 @@ function drawBun(c: CanvasRenderingContext2D, w: number, h: number, pal: BunPale
   }
 }
 
-export function createTextures(scene: Phaser.Scene, W: number, H: number) {
-  canvasTex(scene, 'bg', W, H, (c) => {
+/** Цвета фона для каждого уровня пекарни: верх, середина, низ. */
+const BG_PALETTES: [string, string, string][] = [
+  ['#ffe7c4', '#f8c890', '#e9a96a'],
+  ['#fff0d6', '#f6d29a', '#e2b06b'],
+  ['#ffe9d2', '#f3bf94', '#d99566'],
+  ['#fdf0e2', '#e9d3c0', '#c9a98d'],
+  ['#ffe3ef', '#ffc1d9', '#f497bd'],
+  ['#e3fbf6', '#b9ece2', '#86d3c6'],
+  ['#fff1df', '#f5c99b', '#d48f5b'],
+  ['#fdeaf0', '#f5c4d2', '#e29db3'],
+  ['#f6f0ff', '#e2d4f7', '#c3aee6'],
+  ['#fff8dc', '#f7df8f', '#e0b84e'],
+];
+
+/** Фон уровня (1..10). Возвращает ключ текстуры. */
+export function ensureBgTexture(scene: Phaser.Scene, level: number, W: number, H: number): string {
+  const key = `bg${level}`;
+  const pal = BG_PALETTES[Math.min(BG_PALETTES.length, Math.max(1, level)) - 1];
+  canvasTex(scene, key, W, H, (c) => {
     const g = c.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, '#ffe7c4');
-    g.addColorStop(0.55, '#f8c890');
-    g.addColorStop(1, '#e9a96a');
+    g.addColorStop(0, pal[0]);
+    g.addColorStop(0.55, pal[1]);
+    g.addColorStop(1, pal[2]);
     c.fillStyle = g;
     c.fillRect(0, 0, W, H);
     // мягкий узор из точек
@@ -130,7 +148,18 @@ export function createTextures(scene: Phaser.Scene, W: number, H: number) {
       }
     }
   });
+  return key;
+}
 
+/** Текстура главной выпечки создаётся только когда нужна — экономим память телефона. */
+export function ensurePastryTexture(scene: Phaser.Scene, key: string) {
+  const draw = PASTRY_DRAW[key];
+  if (draw) canvasTex(scene, key, 570, 485, (c) => draw(c, 570, 485));
+}
+
+export function createTextures(scene: Phaser.Scene, W: number, H: number) {
+  void W;
+  void H;
   canvasTex(scene, 'rays', 640, 640, (c) => {
     const cx = 320;
     const n = 16;

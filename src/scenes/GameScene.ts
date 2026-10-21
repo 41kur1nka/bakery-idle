@@ -3,10 +3,10 @@ import { fmt, fmtDuration, fmtTime } from '../format';
 import {
   GameState, PRODUCERS, BOOST_SECONDS, milestoneRange,
   GOLDEN_FIRST_SECONDS, GOLDEN_MIN_SECONDS, GOLDEN_MAX_SECONDS, GOLDEN_LIFETIME_SECONDS,
-  GOLDEN_FRENZY_CHANCE, FRENZY_MULT, FRENZY_SECONDS,
+  GOLDEN_FRENZY_CHANCE, FRENZY_MULT, FRENZY_SECONDS, LEVELS, LEVEL_BONUS,
 } from '../state';
 import { ensureQuest, questProgress, questText, claimQuest } from '../quests';
-import { createTextures, createUiTextures, TEX_SCALE } from '../textures';
+import { createTextures, createUiTextures, ensureBgTexture, ensurePastryTexture, TEX_SCALE } from '../textures';
 import { sfx, setAdPaused, setMuted } from '../audio';
 import * as ya from '../yandex';
 
@@ -86,6 +86,10 @@ export class GameScene extends Phaser.Scene {
   private golden: Phaser.GameObjects.Container | null = null;
   private nextGoldenAt = Date.now() + GOLDEN_FIRST_SECONDS * 1000;
   private frenzyWasActive = false;
+  private bgImage!: Phaser.GameObjects.Image;
+  /** окно офлайн-дохода показывается раньше окна нового уровня */
+  private started = false;
+  private badge!: { ring: Phaser.GameObjects.Graphics; num: Phaser.GameObjects.Text; key: string };
   private quest!: {
     c: Phaser.GameObjects.Container;
     bg: Phaser.GameObjects.Image;
@@ -146,7 +150,8 @@ export class GameScene extends Phaser.Scene {
     this.input.addPointer(2); // тап несколькими пальцами
     setMuted(this.state.data.muted);
 
-    this.add.image(0, 0, 'bg').setOrigin(0);
+    // фон всегда на самом нижнем слое
+    this.bgImage = this.add.image(0, 0, ensureBgTexture(this, this.state.data.level, W, H)).setOrigin(0).setDepth(-10);
     ensureQuest(this.state);
     this.buildHeader();
     this.buildQuest();
@@ -177,6 +182,7 @@ export class GameScene extends Phaser.Scene {
     const off = this.state.offlineEarnings(Date.now());
     if (off.amount >= 1) this.showOfflinePopup(off.seconds, off.amount);
     else ya.gameplayStart();
+    this.started = true;
   }
 
   // ---------------- построение интерфейса ----------------
@@ -196,6 +202,15 @@ export class GameScene extends Phaser.Scene {
       .setVisible(false);
     this.tweens.add({ targets: this.frenzyText, scale: { from: 1, to: 1.08 }, duration: 300, yoyo: true, repeat: -1 });
 
+    // значок уровня пекарни с кольцом прогресса
+    this.add.circle(60, 56, 34, 0xffffff, 0.55);
+    const ring = this.add.graphics();
+    const num = this.txt(60, 54, '', 30, '#5a3215').setOrigin(0.5);
+    this.txt(60, 103, 'уровень', 15, '#7a4a25').setOrigin(0.5);
+    const badgeZone = this.add.zone(60, 62, 90, 100).setInteractive({ useHandCursor: true });
+    badgeZone.on('pointerdown', () => this.showLevelInfo());
+    this.badge = { ring, num, key: '' };
+
     const muteBg = this.add.circle(660, 56, 34, 0xffffff, 0.55).setInteractive({ useHandCursor: true });
     this.muteText = this.txt(660, 56, '', 34, '#000').setOrigin(0.5);
     muteBg.on('pointerdown', () => {
@@ -207,6 +222,156 @@ export class GameScene extends Phaser.Scene {
       this.saveLocal();
     });
     this.updateMute();
+  }
+
+  // ---------------- уровни пекарни ----------------
+
+  private refreshBadge(force: boolean) {
+    const pr = this.state.levelProgress();
+    // значок показывает уровень, о котором игрок уже узнал; кольцо — прогресс до следующего
+    const shown = this.state.data.level;
+    const p = shown < pr.level ? 1 : pr.p;
+    const key = `${shown}|${Math.floor(p * 100)}`;
+    if (!force && key === this.badge.key) return;
+    this.badge.key = key;
+    this.badge.num.setText(String(shown));
+    const g = this.badge.ring;
+    g.clear();
+    g.lineStyle(7, 0xecd5b5, 1).beginPath().arc(60, 56, 31, 0, Math.PI * 2).strokePath();
+    if (p > 0) {
+      g.lineStyle(7, pr.max ? 0xffc93c : 0xf0a33c, 1)
+        .beginPath()
+        .arc(60, 56, 31, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.03, p))
+        .strokePath();
+    }
+  }
+
+  private checkLevelUp() {
+    if (!this.started || this.modal || this.adPlaying) return;
+    const real = this.state.level();
+    if (real <= this.state.data.level) return;
+    const lvl = real;
+    const def = LEVELS[lvl - 1];
+    this.state.data.level = lvl;
+    ensurePastryTexture(this, def.key);
+    sfx.milestone();
+    this.showRewardPopup({
+      title: `Уровень ${lvl}: ${def.name}!`,
+      sub: `Теперь вы печёте: ${def.pastry.toLowerCase()}\nДоход +${Math.round(LEVEL_BONUS * 100)}% навсегда. Подарок:`,
+      amount: this.state.levelGift(Date.now()),
+      icon: def.key,
+      iconScale: 0.27,
+      adMult: 2,
+      onClose: () => this.transformPastry(lvl),
+    });
+    this.saveLocal();
+  }
+
+  /** Анимация смены главной выпечки и фона. */
+  private transformPastry(lvl: number) {
+    const def = LEVELS[lvl - 1];
+    ensurePastryTexture(this, def.key);
+    this.squish?.stop();
+    this.tweens.add({
+      targets: this.bun,
+      scaleX: 0,
+      scaleY: 0,
+      duration: 220,
+      ease: 'Back.in',
+      onComplete: () => {
+        this.bun.setTexture(def.key);
+        this.tweens.add({ targets: this.bun, scaleX: BUN_S, scaleY: BUN_S, duration: 450, ease: 'Back.out' });
+        for (let i = 0; i < 16; i++) {
+          const sp = this.add.image(W / 2, BUN_Y, 'sparkle').setDepth(46);
+          const a = (i / 16) * Math.PI * 2;
+          this.tweens.add({
+            targets: sp,
+            x: W / 2 + Math.cos(a) * 260,
+            y: BUN_Y + Math.sin(a) * 200,
+            alpha: 0,
+            scale: { from: 1.5, to: 0.3 },
+            duration: 800,
+            ease: 'Cubic.out',
+            onComplete: () => sp.destroy(),
+          });
+        }
+        this.toast(`${def.pastry}!`);
+      },
+    });
+    // плавная смена фона
+    const old = this.bgImage;
+    const next = this.add.image(0, 0, ensureBgTexture(this, lvl, W, H)).setOrigin(0).setAlpha(0).setDepth(-9);
+    old.setDepth(-10);
+    this.bgImage = next;
+    this.tweens.add({
+      targets: next,
+      alpha: 1,
+      duration: 900,
+      onComplete: () => {
+        old.destroy();
+        next.setDepth(-10);
+      },
+    });
+  }
+
+  private showLevelInfo() {
+    if (this.modal || this.adPlaying) return;
+    sfx.click();
+    const lvl = this.state.data.level;
+    const def = LEVELS[lvl - 1];
+    const pr = this.state.levelProgress();
+    const lines = [`Сейчас печёте: ${def.pastry.toLowerCase()}`, `Бонус к доходу: +${Math.round(LEVEL_BONUS * 100 * (lvl - 1))}%`];
+    let icon = def.key;
+    let silhouette = false;
+    if (!pr.max && lvl < LEVELS.length) {
+      const next = LEVELS[lvl];
+      lines.push('', `Следующий уровень: ${next.name}`, `Осталось испечь: ${fmt(pr.left)}`);
+      icon = next.key;
+      silhouette = true;
+    } else {
+      lines.push('', 'Это самый высокий уровень!');
+    }
+    ensurePastryTexture(this, icon);
+    this.showInfoPopup(`Уровень ${lvl} · ${def.name}`, lines, icon, silhouette, pr.max ? 1 : pr.p);
+  }
+
+  /** Окно с информацией и одной кнопкой «Понятно». */
+  private showInfoPopup(title: string, lines: string[], icon: string, silhouette: boolean, progress: number) {
+    if (this.modal) return;
+    ya.gameplayStop();
+    const dy = Math.round((H - 1280) / 2);
+    const c = this.add.container(0, dy).setDepth(100);
+    this.modal = c;
+    const shade = this.add.rectangle(W / 2, H / 2 - dy, W, H, 0x2b160a, 0.6).setInteractive();
+    const g = this.add.graphics();
+    g.fillStyle(0x5e371d, 1).fillRoundedRect(60, 302, 600, 640, 36);
+    g.fillStyle(0xfff6e8, 1).fillRoundedRect(60, 292, 600, 640, 36);
+    const t = this.txt(W / 2, 350, title, 32, '#5a3215').setOrigin(0.5);
+    if (t.width > 540) t.setFontSize(Math.floor((32 * 540) / t.width));
+    const img = this.add.image(W / 2, 480, icon).setScale(0.36);
+    if (silhouette) img.setTint(0x5a3215).setAlpha(0.35);
+    const q = silhouette ? this.txt(W / 2, 480, '?', 90, '#fff6e8', { stroke: '#5a3215', strokeThickness: 10 }).setOrigin(0.5) : null;
+    const bar = this.add.graphics();
+    bar.fillStyle(0xecd5b5, 1).fillRoundedRect(140, 600, 440, 18, 9);
+    if (progress > 0) bar.fillStyle(0xf0a33c, 1).fillRoundedRect(140, 600, Math.max(18, 440 * progress), 18, 9);
+    const body = this.txt(W / 2, 645, lines.join('\n'), 24, '#7a4a25', { fontStyle: '500', align: 'center', lineSpacing: 6 }).setOrigin(0.5, 0);
+    const btnG = this.add.graphics();
+    btnG.fillStyle(0x3f8f30, 1).fillRoundedRect(180, 862, 360, 62, 31);
+    btnG.fillStyle(0x5fbf4a, 1).fillRoundedRect(180, 856, 360, 62, 31);
+    const btnT = this.txt(W / 2, 886, 'Понятно', 28, '#fff').setOrigin(0.5);
+    const zone = this.add.zone(W / 2, 888, 360, 70).setInteractive({ useHandCursor: true });
+    const close = () => {
+      sfx.click();
+      c.destroy();
+      this.modal = null;
+      this.lastTick = Date.now();
+      ya.gameplayStart();
+    };
+    zone.on('pointerdown', close);
+    shade.on('pointerdown', close);
+    c.add([shade, g, t, img, ...(q ? [q] : []), bar, body, btnG, btnT, zone]);
+    c.setAlpha(0);
+    this.tweens.add({ targets: c, alpha: 1, duration: 200 });
   }
 
   // ---------------- задания ----------------
@@ -308,7 +473,9 @@ export class GameScene extends Phaser.Scene {
     this.add.image(W / 2, BUN_Y, 'glow').setScale(1.4).setAlpha(0.8);
     this.rays = this.add.image(W / 2, BUN_Y, 'rays').setScale(0.85).setAlpha(0.7);
 
-    this.bun = this.add.image(W / 2, BUN_Y, 'bun').setScale(BUN_S);
+    const pastry = LEVELS[this.state.data.level - 1].key;
+    ensurePastryTexture(this, pastry);
+    this.bun = this.add.image(W / 2, BUN_Y, pastry).setScale(BUN_S);
     const tw = this.bun.width;
     const th = this.bun.height;
     this.bun.setInteractive({
@@ -658,7 +825,15 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Окно награды: «Забрать» или «Забрать ×N» за рекламу. */
-  private showRewardPopup(o: { title: string; sub: string; amount: number; icon: string; iconScale: number; adMult: number }) {
+  private showRewardPopup(o: {
+    title: string;
+    sub: string;
+    amount: number;
+    icon: string;
+    iconScale: number;
+    adMult: number;
+    onClose?: () => void;
+  }) {
     if (this.modal) return;
     ya.gameplayStop();
     const dy = Math.round((H - 1280) / 2);
@@ -699,6 +874,7 @@ export class GameScene extends Phaser.Scene {
       this.refreshAll(true);
       this.saveLocal();
       ya.gameplayStart();
+      o.onClose?.();
     };
 
     mkBtn(745, `▶  Забрать ×${o.adMult}`, 0x8a5cd6, 0x6640a8, () => {
@@ -904,6 +1080,8 @@ export class GameScene extends Phaser.Scene {
 
   private refreshAll(force: boolean) {
     this.refreshHeader();
+    this.refreshBadge(force);
+    this.checkLevelUp();
     this.refreshQuest(force);
     this.refreshBoost();
     this.refreshRows(force);

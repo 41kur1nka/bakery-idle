@@ -1,7 +1,7 @@
 // Проверка экономики: node --experimental-strip-types tests/economy.test.ts
 import {
   GameState, PRODUCERS, COST_GROWTH, MILESTONES, OFFLINE_MAX_SECONDS, OFFLINE_SHARE,
-  milestoneMult, newSave, normalizeSave, FRENZY_MULT, GOLDEN_COINS_SECONDS,
+  milestoneMult, newSave, normalizeSave, FRENZY_MULT, GOLDEN_COINS_SECONDS, LEVELS, LEVEL_BONUS,
 } from '../src/state.ts';
 
 let failed = 0;
@@ -123,7 +123,32 @@ for (const def of PRODUCERS) {
   check(normalizeSave(raw)!.golden === 5 && normalizeSave({ coins: 1 })!.golden === 0, 'счётчик золотых булок сохраняется');
 }
 
-// 10. Битые сохранения не ломают игру
+// 10. Уровни пекарни
+{
+  const s = new GameState(newSave());
+  check(s.level() === 1 && s.levelMult() === 1, 'в начале уровень 1 без бонуса');
+  for (let i = 1; i < LEVELS.length; i++) check(LEVELS[i].need > LEVELS[i - 1].need * 5, `порог уровня ${i + 1} заметно выше предыдущего`);
+  s.data.owned.oven = 10;
+  const r1 = s.baseRate();
+  s.data.totalEarned = LEVELS[2].need - 1;
+  check(s.level() === 2, 'чуть меньше порога — уровень 2');
+  s.data.totalEarned = LEVELS[2].need;
+  check(s.level() === 3, 'ровно порог — уровень 3');
+  check(near(s.baseRate(), r1 * (1 + 2 * LEVEL_BONUS)), 'уровень 3 даёт +20% дохода');
+  const def = PRODUCERS[1];
+  const before = s.baseRate();
+  const gain = s.producerGain(def, 1);
+  s.data.owned.oven++;
+  check(near(s.baseRate() - before, gain), 'прибавка на кнопке учитывает бонус уровня');
+  const pr = s.levelProgress();
+  check(pr.p === 0 && pr.left === LEVELS[3].need - LEVELS[2].need, 'прогресс до следующего уровня');
+  s.data.totalEarned = 1e30;
+  check(s.level() === LEVELS.length && s.levelProgress().max, 'максимальный уровень');
+  check(s.levelGift(0) > 0, 'подарок за уровень');
+  check(normalizeSave({ level: 99 })!.level === LEVELS.length && normalizeSave({})!.level === 1, 'уровень в сохранении');
+}
+
+// 11. Битые сохранения не ломают игру
 check(normalizeSave(null) === null, 'пустое сохранение');
 const fixed = normalizeSave({ coins: 'abc', owned: { oven: -5, baker: 2.7 } })!;
 check(fixed.coins === 0 && fixed.owned.oven === 0 && fixed.owned.baker === 2, 'починка битого сохранения');
