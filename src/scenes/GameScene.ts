@@ -187,17 +187,51 @@ export class GameScene extends Phaser.Scene {
 
   // ---------------- построение интерфейса ----------------
 
-  private txt(x: number, y: number, s: string, size: number, color: string, extra: Phaser.Types.GameObjects.Text.TextStyle = {}) {
-    return this.add
+  /**
+   * Надпись. maxW — максимальная ширина в дизайн-пикселях: если текст длиннее,
+   * шрифт автоматически уменьшается (большие числа, длинные названия).
+   */
+  private txt(
+    x: number,
+    y: number,
+    s: string,
+    size: number,
+    color: string,
+    extra: Phaser.Types.GameObjects.Text.TextStyle = {},
+    maxW = 0,
+  ) {
+    const t = this.add
       .text(x, y, s, { fontFamily: FONT, fontSize: `${size}px`, color, fontStyle: '700', ...extra })
       .setResolution(RES);
+    if (maxW > 0) {
+      t.setData('maxW', maxW);
+      t.setData('base', size);
+      this.makeFit(t, size, maxW);
+    }
+    return t;
+  }
+
+  private makeFit(t: Phaser.GameObjects.Text, base: number, maxW: number) {
+    const orig = t.setText.bind(t);
+    const fit = () => {
+      if (parseFloat(String(t.style.fontSize)) !== base) t.setFontSize(base);
+      if (t.width > maxW) t.setFontSize(Math.max(8, Math.floor((base * maxW) / t.width)));
+    };
+    t.setText = ((v: string | string[]) => {
+      const str = Array.isArray(v) ? v.join('\n') : v;
+      if (str === t.text) return t; // тот же текст — не перерисовываем
+      orig(v);
+      fit();
+      return t;
+    }) as typeof t.setText;
+    fit();
   }
 
   private buildHeader() {
     this.coinIcon = this.add.image(0, 92 + HEADER_SHIFT, 'bun_small').setScale(0.9);
-    this.coinsText = this.txt(W / 2, 92 + HEADER_SHIFT, '0', 68, '#5a3215', { stroke: '#fff4e2', strokeThickness: 10 }).setOrigin(0.5);
-    this.rateText = this.txt(W / 2, 150 + HEADER_SHIFT, '', 28, '#7a4a25').setOrigin(0.5);
-    this.frenzyText = this.txt(W / 2, 150 + HEADER_SHIFT, '', 30, '#ffffff', { stroke: '#d9480f', strokeThickness: 8 })
+    this.coinsText = this.txt(W / 2, 92 + HEADER_SHIFT, '0', 68, '#5a3215', { stroke: '#fff4e2', strokeThickness: 10 }, 378).setOrigin(0.5);
+    this.rateText = this.txt(W / 2, 150 + HEADER_SHIFT, '', 28, '#7a4a25', {}, 600).setOrigin(0.5);
+    this.frenzyText = this.txt(W / 2, 150 + HEADER_SHIFT, '', 30, '#ffffff', { stroke: '#d9480f', strokeThickness: 8 }, 600)
       .setOrigin(0.5)
       .setVisible(false);
     this.tweens.add({ targets: this.frenzyText, scale: { from: 1, to: 1.08 }, duration: 300, yoyo: true, repeat: -1 });
@@ -346,15 +380,14 @@ export class GameScene extends Phaser.Scene {
     const g = this.add.graphics();
     g.fillStyle(0x5e371d, 1).fillRoundedRect(60, 302, 600, 640, 36);
     g.fillStyle(0xfff6e8, 1).fillRoundedRect(60, 292, 600, 640, 36);
-    const t = this.txt(W / 2, 350, title, 32, '#5a3215').setOrigin(0.5);
-    if (t.width > 540) t.setFontSize(Math.floor((32 * 540) / t.width));
+    const t = this.txt(W / 2, 350, title, 32, '#5a3215', {}, 540).setOrigin(0.5);
     const img = this.add.image(W / 2, 480, icon).setScale(0.36);
     if (silhouette) img.setTint(0x5a3215).setAlpha(0.35);
     const q = silhouette ? this.txt(W / 2, 480, '?', 90, '#fff6e8', { stroke: '#5a3215', strokeThickness: 10 }).setOrigin(0.5) : null;
     const bar = this.add.graphics();
     bar.fillStyle(0xecd5b5, 1).fillRoundedRect(140, 600, 440, 18, 9);
     if (progress > 0) bar.fillStyle(0xf0a33c, 1).fillRoundedRect(140, 600, Math.max(18, 440 * progress), 18, 9);
-    const body = this.txt(W / 2, 645, lines.join('\n'), 24, '#7a4a25', { fontStyle: '500', align: 'center', lineSpacing: 6 }).setOrigin(0.5, 0);
+    const body = this.txt(W / 2, 645, lines.join('\n'), 24, '#7a4a25', { fontStyle: '500', align: 'center', lineSpacing: 6 }, 540).setOrigin(0.5, 0);
     const btnG = this.add.graphics();
     btnG.fillStyle(0x3f8f30, 1).fillRoundedRect(180, 862, 360, 62, 31);
     btnG.fillStyle(0x5fbf4a, 1).fillRoundedRect(180, 856, 360, 62, 31);
@@ -381,10 +414,10 @@ export class GameScene extends Phaser.Scene {
     const k = 1 / TEX_SCALE;
     const bg = this.add.image(0, 0, 'quest_bg').setScale(k);
     const icon = this.txt(-272, -1, '📜', 30, '#000').setOrigin(0.5);
-    const title = this.txt(-238, -13, '', 22, '#4a2c17').setOrigin(0, 0.5);
+    const title = this.txt(-238, -13, '', 22, '#4a2c17', {}, 400).setOrigin(0, 0.5);
     const barBg = this.add.image(-238, 13, 'qbar_bg').setOrigin(0, 0.5).setScale(k);
     const barFill = this.add.image(-238, 13, 'qbar_fill').setOrigin(0, 0.5).setScale(k);
-    const right = this.txt(292, 0, '', 22, '#8a5d3b', { align: 'right' }).setOrigin(1, 0.5);
+    const right = this.txt(292, 0, '', 19, '#8a5d3b', { align: 'right' }, 122).setOrigin(1, 0.5);
     const zone = this.add.zone(0, 0, 620, 70).setInteractive({ useHandCursor: true });
     zone.on('pointerdown', () => this.onQuestTap());
     const c = this.add.container(W / 2, y, [bg, icon, title, barBg, barFill, right, zone]).setDepth(5);
@@ -396,8 +429,11 @@ export class GameScene extends Phaser.Scene {
     if (!q || !this.quest) return;
     const pr = questProgress(q, this.state);
     const big = q.type === 'earn' || q.type === 'rate';
-    const curS = big ? fmt(pr.cur) : String(Math.floor(pr.cur));
-    const tgtS = big ? fmt(pr.target) : String(pr.target);
+    // для больших чисел — процент, чтобы счёт помещался: «45%» вместо «906 млрд/2 трлн»
+    const progressS = big
+      ? `${Math.floor((pr.target > 0 ? pr.cur / pr.target : 0) * 100)}%`
+      : `${Math.floor(pr.cur)}/${pr.target}`;
+    const curS = progressS;
     const key = `${q.n}|${pr.done}|${curS}`;
     if (!force && key === this.quest.key) return;
     this.quest.key = key;
@@ -406,7 +442,7 @@ export class GameScene extends Phaser.Scene {
       u.bg.setTexture('quest_done');
       u.title.setText('Задание выполнено!').setColor('#ffffff').setY(-13);
       u.right.setText(`Забрать
-+${fmt(q.reward)}`).setColor('#ffffff').setFontSize(20);
++${fmt(q.reward)}`).setColor('#ffffff');
       u.barBg.setVisible(false);
       u.barFill.setVisible(false);
       if (!u.doneShown) {
@@ -423,10 +459,8 @@ export class GameScene extends Phaser.Scene {
     u.bg.setTexture('quest_bg');
     u.title.setText(questText(q, fmt)).setColor('#4a2c17');
     // длинный текст уменьшаем, чтобы он влез в плашку
-    u.title.setFontSize(22);
-    if (u.title.width > 400) u.title.setFontSize(Math.floor((22 * 400) / u.title.width));
-    u.right.setText(`${curS}/${tgtS}
-🎁 +${fmt(q.reward)}`).setColor('#8a5d3b').setFontSize(18);
+    u.right.setText(`${progressS}
+🎁 +${fmt(q.reward)}`).setColor('#8a5d3b');
     u.barBg.setVisible(true);
     const p = pr.target > 0 ? pr.cur / pr.target : 0;
     u.barFill.setVisible(p > 0);
@@ -503,13 +537,13 @@ export class GameScene extends Phaser.Scene {
   private buildBoost() {
     this.boost = this.add.container(W / 2, BOOST_Y);
     this.boostBg = this.add.image(-220, -38, 'boost_off').setOrigin(0).setScale(1 / TEX_SCALE);
-    this.boostText = this.txt(0, 0, '', 30, '#ffffff').setOrigin(0.5);
+    this.boostText = this.txt(0, 0, '', 30, '#ffffff', {}, 405).setOrigin(0.5);
     const zone = this.add.zone(0, 0, 440, 76).setInteractive({ useHandCursor: true });
     zone.on('pointerdown', () => this.onBoostTap());
     this.boost.add([this.boostBg, this.boostText, zone]);
     this.tweens.add({ targets: this.boost, scale: { from: 1, to: 1.05 }, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
 
-    this.hintText = this.txt(W / 2, BOOST_Y, 'Тапай по булочке! 👆', 32, '#7a4a25').setOrigin(0.5);
+    this.hintText = this.txt(W / 2, BOOST_Y, 'Тапай по булочке! 👆', 32, '#7a4a25', {}, 600).setOrigin(0.5);
     this.tweens.add({ targets: this.hintText, alpha: { from: 1, to: 0.45 }, duration: 800, yoyo: true, repeat: -1 });
   }
 
@@ -575,16 +609,16 @@ export class GameScene extends Phaser.Scene {
     const bg = this.add.image(20, 0, 'row_bg').setOrigin(0).setScale(k);
 
     const icon = this.txt(80, ROW_H / 2 + 2, '', 46, '#000').setOrigin(0.5);
-    const name = this.txt(136, 22, '', 28, '#4a2c17');
-    const info = this.txt(136, 58, '', 21, '#8a5d3b', { fontStyle: '500' });
+    const name = this.txt(136, 22, '', 28, '#4a2c17', {}, 330);
+    const info = this.txt(136, 58, '', 21, '#8a5d3b', { fontStyle: '500' }, 330);
     const barBg = this.add.image(136, 86, 'bar_bg').setOrigin(0).setScale(k);
     const barFill = this.add.image(136, 86, 'bar_fill').setOrigin(0).setScale(k);
-    const barLabel = this.txt(376, 92, '', 17, '#c07a2c').setOrigin(0, 0.5);
+    const barLabel = this.txt(376, 92, '', 17, '#c07a2c', {}, 92).setOrigin(0, 0.5);
 
     const btn = this.add.image(BTN_X, 12, 'btn_off').setOrigin(0).setScale(k);
-    const btnTop = this.txt(BTN_X + BTN_W / 2, 34, '', 18, '#fff', { fontStyle: '500' }).setOrigin(0.5);
+    const btnTop = this.txt(BTN_X + BTN_W / 2, 34, '', 18, '#fff', { fontStyle: '500' }, 186).setOrigin(0.5);
     const btnIcon = this.add.image(BTN_X + 34, 66, 'bun_small').setScale(0.45);
-    const btnCost = this.txt(BTN_X + 56, 66, '', 26, '#fff').setOrigin(0, 0.5);
+    const btnCost = this.txt(BTN_X + 56, 66, '', 26, '#fff', {}, 132).setOrigin(0, 0.5);
 
     c.add([bg, icon, name, info, barBg, barFill, barLabel, btn, btnTop, btnIcon, btnCost]);
     this.list.add(c);
@@ -702,7 +736,7 @@ export class GameScene extends Phaser.Scene {
 
   private toast(s: string) {
     const ty = BUN_Y + 145;
-    const t = this.txt(W / 2, ty, s, 34, '#fff8e0', { stroke: '#6b3f22', strokeThickness: 8, align: 'center' })
+    const t = this.txt(W / 2, ty, s, 34, '#fff8e0', { stroke: '#6b3f22', strokeThickness: 8, align: 'center' }, 640)
       .setOrigin(0.5)
       .setDepth(60)
       .setScale(0.6)
@@ -845,16 +879,16 @@ export class GameScene extends Phaser.Scene {
     g.fillStyle(0x5e371d, 1).fillRoundedRect(70, 352, 580, 530, 36);
     g.fillStyle(0xfff6e8, 1).fillRoundedRect(70, 342, 580, 530, 36);
 
-    const title = this.txt(W / 2, 405, o.title, 40, '#5a3215').setOrigin(0.5);
-    const sub = this.txt(W / 2, 468, o.sub, 24, '#8a5d3b', { fontStyle: '500', align: 'center' }).setOrigin(0.5);
+    const title = this.txt(W / 2, 405, o.title, 40, '#5a3215', {}, 530).setOrigin(0.5);
+    const sub = this.txt(W / 2, 468, o.sub, 24, '#8a5d3b', { fontStyle: '500', align: 'center' }, 530).setOrigin(0.5);
     const icon = this.add.image(W / 2, 568, o.icon).setScale(o.iconScale);
-    const amountT = this.txt(W / 2, 650, '+' + fmt(o.amount), 48, '#5a3215').setOrigin(0.5);
+    const amountT = this.txt(W / 2, 650, '+' + fmt(o.amount), 48, '#5a3215', {}, 530).setOrigin(0.5);
 
     const mkBtn = (y: number, label: string, main: number, shadeC: number, onTap: () => void) => {
       const bg = this.add.graphics();
       bg.fillStyle(shadeC, 1).fillRoundedRect(130, y - 30, 460, 66, 33);
       bg.fillStyle(main, 1).fillRoundedRect(130, y - 36, 460, 66, 33);
-      const t = this.txt(W / 2, y - 3, label, 28, '#fff').setOrigin(0.5);
+      const t = this.txt(W / 2, y - 3, label, 28, '#fff', {}, 420).setOrigin(0.5);
       const z = this.add.zone(W / 2, y, 460, 70).setInteractive({ useHandCursor: true });
       z.on('pointerdown', onTap);
       c.add([bg, t, z]);

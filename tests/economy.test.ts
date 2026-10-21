@@ -1,4 +1,5 @@
 // Проверка экономики: node --experimental-strip-types tests/economy.test.ts
+import { fmt } from '../src/format.ts';
 import {
   GameState, PRODUCERS, COST_GROWTH, MILESTONES, OFFLINE_MAX_SECONDS, OFFLINE_SHARE,
   milestoneMult, newSave, normalizeSave, FRENZY_MULT, GOLDEN_COINS_SECONDS, LEVELS, LEVEL_BONUS,
@@ -148,7 +149,17 @@ for (const def of PRODUCERS) {
   check(normalizeSave({ level: 99 })!.level === LEVELS.length && normalizeSave({})!.level === 1, 'уровень в сохранении');
 }
 
-// 11. Битые сохранения не ломают игру
+// 11. Запись чисел: не длиннее ~10 символов на любом этапе игры
+for (let e = 0; e < 60; e++) {
+  for (const m of [1, 1.234, 9.999]) {
+    const v = m * Math.pow(10, e);
+    const t = fmt(v);
+    check(t.length <= 10, `запись ${v} = «${t}» слишком длинная`);
+  }
+}
+check(fmt(1234) === '1,23 тыс' && fmt(12000) === '12 тыс' && fmt(1.5e33) === '1,5 децл', 'примеры записи чисел');
+
+// 12. Битые сохранения не ломают игру
 check(normalizeSave(null) === null, 'пустое сохранение');
 const fixed = normalizeSave({ coins: 'abc', owned: { oven: -5, baker: 2.7 } })!;
 check(fixed.coins === 0 && fixed.owned.oven === 0 && fixed.owned.baker === 2, 'починка битого сохранения');
