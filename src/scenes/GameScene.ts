@@ -1,0 +1,723 @@
+import Phaser from 'phaser';
+import { fmt, fmtDuration, fmtTime } from '../format';
+import { GameState, PRODUCERS, BOOST_SECONDS, milestoneRange } from '../state';
+import { createTextures } from '../textures';
+import { sfx, setAdPaused, setMuted } from '../audio';
+import * as ya from '../yandex';
+
+// Все координаты — в «дизайн-пикселях» 720×1280. Реальный холст в RES раз больше
+// (камера с зумом), чтобы текст и фигуры были чёткими на телефонах.
+export const W = 720;
+export let H = 1280;
+export const RES = 1.5;
+
+const FONT = 'Rubik, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+
+// Раскладка подстраивается под вытянутые экраны: лишняя высота делится между булкой и магазином
+let HEADER_SHIFT = 0;
+let BUN_Y = 395;
+let BOOST_Y = 635;
+let PANEL_TOP = 695;
+let LIST_TOP = 790;
+let LIST_BOTTOM = 1270;
+
+export function setDesignHeight(h: number) {
+  H = h;
+  const e = h - 1280;
+  HEADER_SHIFT = Math.round(e * 0.12);
+  BUN_Y = 395 + Math.round(e * 0.3);
+  BOOST_Y = 635 + Math.round(e * 0.42);
+  PANEL_TOP = 695 + Math.round(e * 0.46);
+  LIST_TOP = PANEL_TOP + 95;
+  LIST_BOTTOM = h - 10;
+}
+const ROW_H = 108;
+const ROW_STEP = 120;
+const BTN_X = 480;
+const BTN_W = 200;
+
+const INTERSTITIAL_COOLDOWN_MS = 3 * 60 * 1000;
+
+type BuyMode = 1 | 10 | 'max';
+
+interface Row {
+  c: Phaser.GameObjects.Container;
+  bg: Phaser.GameObjects.Graphics;
+  icon: Phaser.GameObjects.Text;
+  name: Phaser.GameObjects.Text;
+  info: Phaser.GameObjects.Text;
+  bar: Phaser.GameObjects.Graphics;
+  barLabel: Phaser.GameObjects.Text;
+  btn: Phaser.GameObjects.Graphics;
+  btnTop: Phaser.GameObjects.Text;
+  btnCost: Phaser.GameObjects.Text;
+  btnIcon: Phaser.GameObjects.Image;
+  /** -1 — улучшение тапа, иначе индекс в PRODUCERS */
+  index: number;
+  lastKey: string;
+}
+
+interface SceneData {
+  state: GameState;
+}
+
+export class GameScene extends Phaser.Scene {
+  private state!: GameState;
+
+  private coinsText!: Phaser.GameObjects.Text;
+  private coinIcon!: Phaser.GameObjects.Image;
+  private rateText!: Phaser.GameObjects.Text;
+  private bun!: Phaser.GameObjects.Image;
+  private rays!: Phaser.GameObjects.Image;
+  private squish: Phaser.Tweens.Tween | null = null;
+  private crumbs!: Phaser.GameObjects.Particles.ParticleEmitter;
+  private boost!: Phaser.GameObjects.Container;
+  private boostBg!: Phaser.GameObjects.Graphics;
+  private boostText!: Phaser.GameObjects.Text;
+  private hintText!: Phaser.GameObjects.Text;
+  private muteText!: Phaser.GameObjects.Text;
+  private list!: Phaser.GameObjects.Container;
+  private rows: Row[] = [];
+  private modeBtns: { mode: BuyMode; g: Phaser.GameObjects.Graphics; t: Phaser.GameObjects.Text }[] = [];
+
+  private buyMode: BuyMode = 1;
+  private scrollY = 0;
+  private scrollVel = 0;
+  private maxScroll = 0;
+  private drag: { startY: number; lastY: number; lastT: number; startScroll: number; moved: boolean } | null = null;
+
+  private modal: Phaser.GameObjects.Container | null = null;
+  private adPlaying = false;
+  private platformPaused = false;
+  private lastTick = Date.now();
+  private lastAdAt = Date.now();
+  private uiTimer = 0;
+  private localSaveTimer = 0;
+  private cloudSaveTimer = 0;
+  private floats = 0;
+  private unlocked = new Set<number>();
+  private boostWasActive = false;
+
+  constructor() {
+    super('game');
+  }
+
+  init(data: SceneData) {
+    this.state = data.state;
+  }
+
+  create() {
+    createTextures(this, W, H);
+    const cam = this.cameras.main;
+    cam.setZoom(RES);
+    cam.centerOn(W / 2, H / 2);
+
+    this.input.addPointer(2); // тап несколькими пальцами
+    setMuted(this.state.data.muted);
+
+    this.add.image(0, 0, 'bg').setOrigin(0);
+    this.buildHeader();
+    this.buildBun();
+    this.buildBoost();
+    this.buildPanel();
+    this.buildList();
+    this.setupInput();
+    this.setupLifecycle();
+
+    PRODUCERS.forEach((_, i) => this.state.isUnlocked(i) && this.unlocked.add(i));
+    this.refreshAll(true);
+
+    // Игра готова к взаимодействию — сообщаем Яндексу
+    document.getElementById('loader')?.remove();
+    ya.gameReady();
+
+    const off = this.state.offlineEarnings(Date.now());
+    if (off.amount >= 1) this.showOfflinePopup(off.seconds, off.amount);
+    else ya.gameplayStart();
+  }
+
+  // ---------------- построение интерфейса ----------------
+
+  private txt(x: number, y: number, s: string, size: number, color: string, extra: Phaser.Types.GameObjects.Text.TextStyle = {}) {
+    return this.add
+      .text(x, y, s, { fontFamily: FONT, fontSize: `${size}px`, color, fontStyle: '700', ...extra })
+      .setResolution(RES);
+  }
+
+  private buildHeader() {
+    this.coinIcon = this.add.image(0, 92 + HEADER_SHIFT, 'bun_small').setScale(0.9);
+    this.coinsText = this.txt(W / 2, 92 + HEADER_SHIFT, '0', 68, '#5a3215', { stroke: '#fff4e2', strokeThickness: 10 }).setOrigin(0.5);
+    this.rateText = this.txt(W / 2, 150 + HEADER_SHIFT, '', 28, '#7a4a25').setOrigin(0.5);
+
+    const muteBg = this.add.circle(660, 56, 34, 0xffffff, 0.55).setInteractive({ useHandCursor: true });
+    this.muteText = this.txt(660, 56, '', 34, '#000').setOrigin(0.5);
+    muteBg.on('pointerdown', () => {
+      if (this.modal) return;
+      this.state.data.muted = !this.state.data.muted;
+      setMuted(this.state.data.muted);
+      sfx.click();
+      this.updateMute();
+      this.saveLocal();
+    });
+    this.updateMute();
+  }
+
+  private updateMute() {
+    this.muteText.setText(this.state.data.muted ? '🔇' : '🔊');
+  }
+
+  private buildBun() {
+    this.add.image(W / 2, BUN_Y, 'glow').setScale(1.4).setAlpha(0.8);
+    this.rays = this.add.image(W / 2, BUN_Y, 'rays').setScale(0.85).setAlpha(0.7);
+
+    this.bun = this.add.image(W / 2, BUN_Y, 'bun').setScale(1 / RES);
+    const tw = this.bun.width;
+    const th = this.bun.height;
+    this.bun.setInteractive({
+      hitArea: new Phaser.Geom.Ellipse(tw / 2, th / 2, tw * 0.92, th * 0.85),
+      hitAreaCallback: Phaser.Geom.Ellipse.Contains,
+      useHandCursor: true,
+    });
+    this.bun.on('pointerdown', (p: Phaser.Input.Pointer) => this.onBunTap(p));
+
+    // лёгкое «дыхание» булки
+    this.tweens.add({ targets: this.bun, angle: { from: -2, to: 2 }, duration: 1800, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+
+    this.crumbs = this.add.particles(0, 0, 'crumb', {
+      speed: { min: 180, max: 420 },
+      angle: { min: 200, max: 340 },
+      gravityY: 900,
+      lifespan: 700,
+      scale: { start: 1, end: 0.4 },
+      alpha: { start: 1, end: 0 },
+      rotate: { min: 0, max: 360 },
+      emitting: false,
+    });
+  }
+
+  private buildBoost() {
+    this.boost = this.add.container(W / 2, BOOST_Y);
+    this.boostBg = this.add.graphics();
+    this.boostText = this.txt(0, 0, '', 30, '#ffffff').setOrigin(0.5);
+    const zone = this.add.zone(0, 0, 440, 76).setInteractive({ useHandCursor: true });
+    zone.on('pointerdown', () => this.onBoostTap());
+    this.boost.add([this.boostBg, this.boostText, zone]);
+    this.tweens.add({ targets: this.boost, scale: { from: 1, to: 1.05 }, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+
+    this.hintText = this.txt(W / 2, BOOST_Y, 'Тапай по булочке! 👆', 32, '#7a4a25').setOrigin(0.5);
+    this.tweens.add({ targets: this.hintText, alpha: { from: 1, to: 0.45 }, duration: 800, yoyo: true, repeat: -1 });
+  }
+
+  private drawBoost(active: boolean, left: number) {
+    const g = this.boostBg;
+    g.clear();
+    const [main, shade] = active ? [0xff9a3c, 0xd0701d] : [0x8a5cd6, 0x6640a8];
+    g.fillStyle(shade, 1).fillRoundedRect(-220, -32, 440, 72, 36);
+    g.fillStyle(main, 1).fillRoundedRect(-220, -38, 440, 72, 36);
+    this.boostText.setY(-2);
+    this.boostText.setText(active ? `🔥 Доход ×2 · ${fmtTime(left)}` : `▶  Доход ×2 на ${BOOST_SECONDS / 60} мин`);
+  }
+
+  private buildPanel() {
+    const g = this.add.graphics();
+    g.fillStyle(0x6b3f22, 1).fillRoundedRect(0, PANEL_TOP, W, H - PANEL_TOP + 40, 36);
+    g.fillStyle(0x84522e, 1).fillRoundedRect(0, PANEL_TOP + 6, W, H - PANEL_TOP + 40, 36);
+
+    this.txt(36, PANEL_TOP + 47, 'Магазин', 34, '#fff2dc').setOrigin(0, 0.5);
+
+    const modes: BuyMode[] = [1, 10, 'max'];
+    modes.forEach((mode, i) => {
+      const x = 470 + i * 84;
+      const y = PANEL_TOP + 47;
+      const g2 = this.add.graphics();
+      const t = this.txt(x, y, mode === 'max' ? 'MAX' : `×${mode}`, 24, '#fff');
+      t.setOrigin(0.5);
+      const z = this.add.zone(x, y, 78, 52).setInteractive({ useHandCursor: true });
+      z.on('pointerdown', () => {
+        if (this.modal) return;
+        this.buyMode = mode;
+        sfx.click();
+        this.drawModes();
+        this.refreshRows(true);
+      });
+      this.modeBtns.push({ mode, g: g2, t });
+      g2.setPosition(x, y);
+    });
+    this.drawModes();
+  }
+
+  private drawModes() {
+    for (const b of this.modeBtns) {
+      const on = b.mode === this.buyMode;
+      b.g.clear();
+      b.g.fillStyle(on ? 0xffd36b : 0x9b6a45, 1).fillRoundedRect(-38, -24, 76, 48, 24);
+      b.t.setColor(on ? '#5a3215' : '#f5dcc0');
+    }
+  }
+
+  private buildList() {
+    this.list = this.add.container(0, LIST_TOP);
+    const maskG = this.make.graphics({}, false);
+    maskG.fillStyle(0xffffff).fillRect(0, LIST_TOP - 6, W, LIST_BOTTOM - LIST_TOP + 16);
+    this.list.setMask(maskG.createGeometryMask());
+
+    const indices = [-1, ...PRODUCERS.map((_, i) => i)];
+    indices.forEach((index, i) => this.rows.push(this.makeRow(index, i * ROW_STEP)));
+    this.maxScroll = Math.max(0, indices.length * ROW_STEP - (LIST_BOTTOM - LIST_TOP) + 10);
+  }
+
+  private makeRow(index: number, y: number): Row {
+    const c = this.add.container(0, y);
+    const bg = this.add.graphics();
+    bg.fillStyle(0x5e371d, 0.6).fillRoundedRect(20, 6, 680, ROW_H, 22);
+    bg.fillStyle(0xfff6e8, 1).fillRoundedRect(20, 0, 680, ROW_H, 22);
+    bg.fillStyle(0xf6e2c6, 1).fillCircle(80, ROW_H / 2, 40);
+
+    const icon = this.txt(80, ROW_H / 2 + 2, '', 46, '#000').setOrigin(0.5);
+    const name = this.txt(136, 22, '', 28, '#4a2c17');
+    const info = this.txt(136, 58, '', 21, '#8a5d3b', { fontStyle: '500' });
+    const bar = this.add.graphics();
+    const barLabel = this.txt(376, 92, '', 17, '#c07a2c').setOrigin(0, 0.5);
+
+    const btn = this.add.graphics();
+    const btnTop = this.txt(BTN_X + BTN_W / 2, 34, '', 18, '#fff', { fontStyle: '500' }).setOrigin(0.5);
+    const btnIcon = this.add.image(BTN_X + 34, 66, 'bun_small').setScale(0.45);
+    const btnCost = this.txt(BTN_X + 56, 66, '', 26, '#fff').setOrigin(0, 0.5);
+
+    c.add([bg, icon, name, info, bar, barLabel, btn, btnTop, btnIcon, btnCost]);
+    this.list.add(c);
+    return { c, bg, icon, name, info, bar, barLabel, btn, btnTop, btnCost, btnIcon, index, lastKey: '' };
+  }
+
+  // ---------------- ввод ----------------
+
+  private setupInput() {
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      sfx.unlock();
+      if (this.modal) return;
+      if (p.worldY >= LIST_TOP && p.worldY <= LIST_BOTTOM) {
+        this.drag = { startY: p.worldY, lastY: p.worldY, lastT: p.time, startScroll: this.scrollY, moved: false };
+        this.scrollVel = 0;
+      }
+    });
+    this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+      if (!this.drag || !p.isDown) return;
+      const dy = p.worldY - this.drag.startY;
+      if (Math.abs(dy) > 14) this.drag.moved = true;
+      if (this.drag.moved) {
+        const dt = Math.max(1, p.time - this.drag.lastT);
+        this.scrollVel = ((this.drag.lastY - p.worldY) / dt) * 16;
+        this.drag.lastY = p.worldY;
+        this.drag.lastT = p.time;
+        this.setScroll(this.drag.startScroll - dy);
+      }
+    });
+    this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
+      if (!this.drag) return;
+      if (!this.drag.moved) this.onListTap(p.worldX, p.worldY);
+      this.drag = null;
+    });
+    this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => {
+      if (!this.modal) this.setScroll(this.scrollY + dy * 0.6);
+    });
+  }
+
+  private setScroll(v: number) {
+    this.scrollY = Phaser.Math.Clamp(v, 0, this.maxScroll);
+    this.list.y = LIST_TOP - this.scrollY;
+  }
+
+  private onListTap(x: number, y: number) {
+    const local = y - LIST_TOP + this.scrollY;
+    const i = Math.floor(local / ROW_STEP);
+    if (i < 0 || i >= this.rows.length) return;
+    if (local - i * ROW_STEP > ROW_H) return;
+    if (x < BTN_X - 10 || x > BTN_X + BTN_W + 10) return;
+    const row = this.rows[i];
+    if (row.index === -1) this.buyTap(row);
+    else this.buyProducer(row);
+  }
+
+  private onBunTap(p: Phaser.Input.Pointer) {
+    if (this.modal || this.adPlaying) return;
+    const now = Date.now();
+    const power = this.state.tapPower(now);
+    this.state.earn(power);
+    this.state.data.taps++;
+    sfx.tap();
+
+    this.squish?.stop();
+    this.bun.setScale((1 / RES) * 0.9);
+    this.squish = this.tweens.add({ targets: this.bun, scaleX: 1 / RES, scaleY: 1 / RES, duration: 160, ease: 'Back.out' });
+
+    this.crumbs.explode(6, p.worldX, p.worldY);
+    this.floatText(p.worldX + Phaser.Math.Between(-25, 25), p.worldY - 30, '+' + fmt(power), '#ffffff');
+    this.refreshHeader();
+  }
+
+  private floatText(x: number, y: number, s: string, color: string, size = 42) {
+    if (this.floats > 30) return;
+    this.floats++;
+    const t = this.txt(x, y, s, size, color, { stroke: '#6b3f22', strokeThickness: 7 }).setOrigin(0.5).setDepth(50);
+    this.tweens.add({
+      targets: t,
+      y: y - 130,
+      alpha: { from: 1, to: 0 },
+      duration: 900,
+      ease: 'Cubic.out',
+      onComplete: () => {
+        t.destroy();
+        this.floats--;
+      },
+    });
+  }
+
+  private toast(s: string) {
+    const ty = BUN_Y + 145;
+    const t = this.txt(W / 2, ty, s, 34, '#fff8e0', { stroke: '#6b3f22', strokeThickness: 8, align: 'center' })
+      .setOrigin(0.5)
+      .setDepth(60)
+      .setScale(0.6)
+      .setAlpha(0);
+    this.tweens.add({ targets: t, scale: 1, alpha: 1, duration: 250, ease: 'Back.out' });
+    this.tweens.add({ targets: t, alpha: 0, y: ty - 40, delay: 1600, duration: 400, onComplete: () => t.destroy() });
+    for (let i = 0; i < 8; i++) {
+      const s2 = this.add.image(W / 2 + Phaser.Math.Between(-220, 220), ty + Phaser.Math.Between(-40, 40), 'sparkle').setDepth(59);
+      s2.setScale(0);
+      this.tweens.add({ targets: s2, scale: { from: 0, to: 1.2 }, alpha: { from: 1, to: 0 }, angle: 90, duration: 700, delay: i * 60, onComplete: () => s2.destroy() });
+    }
+  }
+
+  // ---------------- покупки ----------------
+
+  private buyTap(row: Row) {
+    const cost = this.state.tapUpgradeCost();
+    if (this.state.data.coins < cost) return this.denied(row);
+    this.state.data.coins -= cost;
+    this.state.data.tapLevel++;
+    sfx.buy();
+    this.purchaseFx(row);
+  }
+
+  private buyProducer(row: Row) {
+    const def = PRODUCERS[row.index];
+    if (!this.state.isUnlocked(row.index)) return this.denied(row);
+    const count = this.buyCount(row.index);
+    const cost = this.state.costOf(def, count);
+    if (this.state.data.coins < cost) return this.denied(row);
+
+    const before = this.state.owned(def.id);
+    this.state.data.coins -= cost;
+    this.state.data.owned[def.id] = before + count;
+    const after = before + count;
+
+    const crossed = milestoneRange(before).next;
+    if (crossed !== null && after >= crossed) {
+      sfx.milestone();
+      this.toast(`${def.icon} ${def.name}: доход ×2!`);
+      this.maybeInterstitial();
+    } else if (before === 0) {
+      sfx.milestone();
+      this.toast(`${def.icon} ${def.name} в деле!`);
+      this.maybeInterstitial();
+    } else {
+      sfx.buy();
+    }
+    this.purchaseFx(row);
+  }
+
+  private buyCount(index: number): number {
+    if (this.buyMode === 'max') return Math.max(1, this.state.maxAffordable(PRODUCERS[index]));
+    return this.buyMode;
+  }
+
+  private purchaseFx(row: Row) {
+    const y = row.c.y + this.list.y + ROW_H / 2;
+    this.crumbs.explode(10, BTN_X + BTN_W / 2, y);
+    this.tweens.add({ targets: row.c, x: { from: -6, to: 0 }, duration: 160, ease: 'Back.out' });
+    this.refreshAll(true);
+    this.saveLocal();
+  }
+
+  private denied(row: Row) {
+    sfx.denied();
+    this.tweens.add({ targets: row.c, x: { from: 8, to: 0 }, duration: 220, ease: 'Bounce.out' });
+  }
+
+  // ---------------- реклама ----------------
+
+  private adHooks: ya.AdHooks = {
+    onStart: () => {
+      this.adPlaying = true;
+      setAdPaused(true);
+      ya.gameplayStop();
+    },
+    onEnd: () => {
+      this.adPlaying = false;
+      setAdPaused(false);
+      this.lastTick = Date.now();
+      if (!this.modal) ya.gameplayStart();
+    },
+  };
+
+  private maybeInterstitial() {
+    const now = Date.now();
+    if (now - this.lastAdAt < INTERSTITIAL_COOLDOWN_MS) return;
+    this.lastAdAt = now;
+    // небольшая задержка, чтобы игрок увидел результат покупки
+    this.time.delayedCall(600, () => ya.showInterstitial(this.adHooks));
+  }
+
+  private onBoostTap() {
+    if (this.modal || this.adPlaying) return;
+    if (this.state.boostLeft(Date.now()) > 0) return;
+    sfx.click();
+    this.lastAdAt = Date.now();
+    ya.showRewarded(this.adHooks, () => {
+      this.state.data.boostUntil = Date.now() + BOOST_SECONDS * 1000;
+      this.toast('🔥 Доход ×2!');
+      this.refreshAll(true);
+      this.saveLocal();
+    });
+  }
+
+  // ---------------- офлайн-доход ----------------
+
+  private showOfflinePopup(seconds: number, amount: number) {
+    if (this.modal) return;
+    ya.gameplayStop();
+    const dy = Math.round((H - 1280) / 2);
+    const c = this.add.container(0, dy).setDepth(100);
+    this.modal = c;
+
+    const shade = this.add.rectangle(W / 2, H / 2 - dy, W, H, 0x2b160a, 0.6).setInteractive();
+    const g = this.add.graphics();
+    g.fillStyle(0x5e371d, 1).fillRoundedRect(70, 352, 580, 530, 36);
+    g.fillStyle(0xfff6e8, 1).fillRoundedRect(70, 342, 580, 530, 36);
+
+    const title = this.txt(W / 2, 405, 'С возвращением!', 40, '#5a3215').setOrigin(0.5);
+    const sub = this.txt(W / 2, 468, `Пока вас не было (${fmtDuration(seconds)}),\nпекари напекли:`, 24, '#8a5d3b', {
+      fontStyle: '500',
+      align: 'center',
+    }).setOrigin(0.5);
+    const icon = this.add.image(W / 2, 568, 'bun').setScale(0.25);
+    const amountT = this.txt(W / 2, 650, '+' + fmt(amount), 48, '#5a3215').setOrigin(0.5);
+
+    const mkBtn = (y: number, label: string, main: number, shadeC: number, onTap: () => void) => {
+      const bg = this.add.graphics();
+      bg.fillStyle(shadeC, 1).fillRoundedRect(130, y - 30, 460, 66, 33);
+      bg.fillStyle(main, 1).fillRoundedRect(130, y - 36, 460, 66, 33);
+      const t = this.txt(W / 2, y - 3, label, 28, '#fff').setOrigin(0.5);
+      const z = this.add.zone(W / 2, y, 460, 70).setInteractive({ useHandCursor: true });
+      z.on('pointerdown', onTap);
+      c.add([bg, t, z]);
+    };
+
+    c.add([shade, g, title, sub, icon, amountT]);
+
+    const close = (mult: number) => {
+      this.state.earn(amount * mult);
+      this.floatText(W / 2, BUN_Y - 120, '+' + fmt(amount * mult), '#fff8e0', 52);
+      c.destroy();
+      this.modal = null;
+      this.lastTick = Date.now();
+      this.refreshAll(true);
+      this.saveLocal();
+      ya.gameplayStart();
+    };
+
+    mkBtn(745, '▶  Забрать ×3', 0x8a5cd6, 0x6640a8, () => {
+      sfx.click();
+      this.lastAdAt = Date.now();
+      ya.showRewarded(
+        { onStart: () => this.adHooks.onStart(), onEnd: () => this.adHooks.onEnd() },
+        () => close(3),
+      );
+    });
+    mkBtn(825, 'Забрать', 0x5fbf4a, 0x3f8f30, () => {
+      sfx.click();
+      close(1);
+      this.maybeInterstitial();
+    });
+
+    c.setAlpha(0);
+    this.tweens.add({ targets: c, alpha: 1, duration: 250 });
+  }
+
+  // ---------------- жизненный цикл, сохранения ----------------
+
+  private setupLifecycle() {
+    const pause = () => {
+      this.saveLocal();
+      ya.saveCloud(this.state.data, true);
+      ya.gameplayStop();
+    };
+    const resume = () => {
+      const off = this.state.offlineEarnings(Date.now());
+      this.lastTick = Date.now();
+      if (off.amount >= 1 && !this.modal && !this.adPlaying) this.showOfflinePopup(off.seconds, off.amount);
+      else if (!this.modal && !this.adPlaying) ya.gameplayStart();
+    };
+    document.addEventListener('visibilitychange', () => (document.hidden ? pause() : resume()));
+    window.addEventListener('pagehide', pause);
+    ya.onPlatformPause(
+      () => {
+        this.platformPaused = true;
+        setAdPaused(true);
+        pause();
+      },
+      () => {
+        this.platformPaused = false;
+        setAdPaused(false);
+        resume();
+      },
+    );
+  }
+
+  private saveLocal() {
+    this.state.data.lastTime = Date.now();
+    ya.saveLocal(this.state.data);
+  }
+
+  // ---------------- обновление ----------------
+
+  update(_t: number, deltaMs: number) {
+    const now = Date.now();
+    const paused = this.adPlaying || this.platformPaused || !!this.modal || document.hidden;
+    if (!paused) {
+      // время отсутствия считается через офлайн-доход, тут берём не больше секунды
+      const dt = Math.min(1, (now - this.lastTick) / 1000);
+      const r = this.state.rate(now);
+      if (r > 0) this.state.earn(r * dt);
+      this.state.data.lastTime = now;
+    }
+    this.lastTick = now;
+
+    this.rays.angle += deltaMs * 0.006;
+
+    // инерция прокрутки
+    if (!this.drag && Math.abs(this.scrollVel) > 0.1) {
+      this.setScroll(this.scrollY + this.scrollVel);
+      this.scrollVel *= 0.92;
+    }
+
+    this.uiTimer += deltaMs;
+    if (this.uiTimer > 120) {
+      this.uiTimer = 0;
+      this.refreshAll(false);
+    }
+
+    this.localSaveTimer += deltaMs;
+    if (this.localSaveTimer > 5000) {
+      this.localSaveTimer = 0;
+      if (!paused) this.saveLocal();
+    }
+    this.cloudSaveTimer += deltaMs;
+    if (this.cloudSaveTimer > 30000) {
+      this.cloudSaveTimer = 0;
+      ya.saveCloud(this.state.data);
+    }
+  }
+
+  private refreshAll(force: boolean) {
+    this.refreshHeader();
+    this.refreshBoost();
+    this.refreshRows(force);
+  }
+
+  private refreshHeader() {
+    const now = Date.now();
+    this.coinsText.setText(fmt(this.state.data.coins));
+    this.coinIcon.setX(W / 2 - this.coinsText.width / 2 - 42);
+    const r = this.state.rate(now);
+    this.rateText.setText(r > 0 ? `${fmt(r)} в секунду` : 'Купи ученика, чтобы булки пеклись сами');
+  }
+
+  private refreshBoost() {
+    const now = Date.now();
+    const hasIncome = this.state.baseRate() > 0;
+    this.boost.setVisible(hasIncome);
+    this.hintText.setVisible(!hasIncome);
+    const left = this.state.boostLeft(now);
+    const active = left > 0;
+    if (this.boostWasActive && !active) this.toast('Буст закончился');
+    this.boostWasActive = active;
+    this.drawBoost(active, left);
+  }
+
+  private refreshRows(force: boolean) {
+    const coins = this.state.data.coins;
+    const now = Date.now();
+    for (const row of this.rows) {
+      if (row.index === -1) {
+        const cost = this.state.tapUpgradeCost();
+        const can = coins >= cost;
+        const key = `t${this.state.data.tapLevel}|${can}|${fmt(this.state.tapPower(now))}`;
+        if (!force && key === row.lastKey) continue;
+        row.lastKey = key;
+        row.icon.setText('💪');
+        row.name.setText(`Сильные руки · ур. ${this.state.data.tapLevel + 1}`);
+        row.info.setText(`Сейчас за тап: +${fmt(this.state.tapPower(now))}`);
+        row.bar.clear();
+        row.barLabel.setText('');
+        this.drawBtn(row, can, `+${fmt(this.state.tapGain() * this.state.mult(now))} за тап`, cost, true);
+        continue;
+      }
+
+      const i = row.index;
+      const def = PRODUCERS[i];
+      const unlocked = this.state.isUnlocked(i);
+      if (unlocked && !this.unlocked.has(i)) {
+        this.unlocked.add(i);
+        this.tweens.killTweensOf(row.c);
+        this.tweens.add({ targets: row.c, alpha: { from: 1, to: 0.35 }, duration: 200, yoyo: true, repeat: 2, onComplete: () => row.c.setAlpha(1), onStop: () => row.c.setAlpha(1) });
+      }
+      const n = this.state.owned(def.id);
+      const count = this.buyCount(i);
+      const cost = this.state.costOf(def, count);
+      const can = unlocked && coins >= cost;
+      const key = `${unlocked}|${n}|${count}|${can}`;
+      if (!force && key === row.lastKey) continue;
+      row.lastKey = key;
+
+      if (!unlocked) {
+        row.icon.setText('❔').setAlpha(0.5);
+        row.name.setText('???');
+        row.info.setText('Скоро откроется');
+        row.bar.clear();
+        row.barLabel.setText('');
+        this.drawBtn(row, false, count > 1 ? `Купить ×${count}` : 'Купить', cost, true);
+        continue;
+      }
+
+      row.icon.setText(def.icon).setAlpha(1);
+      row.name.setText(n > 0 ? `${def.name} · ${n}` : def.name);
+      row.info.setText(n > 0 ? `Сейчас даёт: +${fmt(this.state.producerRate(def))} в сек` : 'Ещё не куплено');
+
+      // прогресс до следующего удвоения дохода
+      const { prev, next } = milestoneRange(n);
+      row.bar.clear();
+      if (next !== null) {
+        const p = (n - prev) / (next - prev);
+        row.bar.fillStyle(0xecd5b5, 1).fillRoundedRect(136, 86, 230, 12, 6);
+        if (p > 0) row.bar.fillStyle(0xf0a33c, 1).fillRoundedRect(136, 86, Math.max(12, 230 * p), 12, 6);
+        row.barLabel.setText(`${next} → ×2`);
+      } else {
+        row.barLabel.setText('');
+      }
+      const gain = fmt(this.state.producerGain(def, count));
+      this.drawBtn(row, can, count > 1 ? `×${count} · +${gain} в сек` : `+${gain} в сек`, cost, false);
+    }
+  }
+
+  private drawBtn(row: Row, can: boolean, top: string, cost: number, _single: boolean) {
+    const g = row.btn;
+    g.clear();
+    const [main, shade] = can ? [0x5fbf4a, 0x3f8f30] : [0xd8c6b0, 0xb9a48c];
+    g.fillStyle(shade, 1).fillRoundedRect(BTN_X, 18, BTN_W, 80, 20);
+    g.fillStyle(main, 1).fillRoundedRect(BTN_X, 12, BTN_W, 80, 20);
+    row.btnTop.setText(top).setColor(can ? '#eaffdf' : '#8f7a65');
+    row.btnCost.setText(fmt(cost)).setColor(can ? '#ffffff' : '#7a6553');
+    row.btnIcon.setAlpha(can ? 1 : 0.6);
+  }
+}

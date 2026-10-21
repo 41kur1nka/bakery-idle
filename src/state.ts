@@ -1,0 +1,192 @@
+// Экономика и сохранения игры. Все цифры баланса собраны здесь, чтобы их было легко крутить.
+
+export interface ProducerDef {
+  id: string;
+  name: string;
+  icon: string;
+  baseCost: number;
+  baseRate: number; // булочек в секунду за одну штуку
+}
+
+export const PRODUCERS: ProducerDef[] = [
+  { id: 'apprentice', name: 'Ученик пекаря', icon: '🧒', baseCost: 15, baseRate: 0.1 },
+  { id: 'oven', name: 'Дровяная печь', icon: '🔥', baseCost: 100, baseRate: 1 },
+  { id: 'baker', name: 'Пекарь', icon: '👨‍🍳', baseCost: 1_100, baseRate: 8 },
+  { id: 'kiosk', name: 'Хлебный ларёк', icon: '🏪', baseCost: 12_000, baseRate: 47 },
+  { id: 'cafe', name: 'Кофейня', icon: '☕', baseCost: 130_000, baseRate: 260 },
+  { id: 'bakery', name: 'Пекарня', icon: '🥐', baseCost: 1_400_000, baseRate: 1_400 },
+  { id: 'factory', name: 'Хлебозавод', icon: '🏭', baseCost: 20_000_000, baseRate: 7_800 },
+  { id: 'chain', name: 'Сеть пекарен', icon: '🏙️', baseCost: 330_000_000, baseRate: 44_000 },
+  { id: 'export', name: 'Экспорт булок', icon: '🚢', baseCost: 5_100_000_000, baseRate: 260_000 },
+  { id: 'space', name: 'Космопекарня', icon: '🚀', baseCost: 75_000_000_000, baseRate: 1_600_000 },
+];
+
+export const COST_GROWTH = 1.15;
+/** На каждой отметке доход этого улучшения удваивается. */
+export const MILESTONES = [10, 25, 50, 100, 150, 200, 250, 300, 400, 500];
+
+export const TAP_BASE_COST = 30;
+export const TAP_COST_GROWTH = 4.5;
+/** Тап дополнительно даёт эту долю от дохода в секунду, чтобы тапать имело смысл и позже. */
+export const TAP_RATE_SHARE = 0.03;
+
+export const BOOST_SECONDS = 120;
+export const OFFLINE_MAX_SECONDS = 2 * 60 * 60;
+export const OFFLINE_SHARE = 0.5;
+export const OFFLINE_MIN_SECONDS = 60;
+
+export interface SaveData {
+  v: number;
+  coins: number;
+  totalEarned: number;
+  tapLevel: number;
+  owned: Record<string, number>;
+  lastTime: number;
+  boostUntil: number;
+  muted: boolean;
+  taps: number;
+}
+
+export function newSave(): SaveData {
+  return {
+    v: 1,
+    coins: 0,
+    totalEarned: 0,
+    tapLevel: 0,
+    owned: {},
+    lastTime: Date.now(),
+    boostUntil: 0,
+    muted: false,
+    taps: 0,
+  };
+}
+
+/** Чинит старые или битые сохранения: недостающие поля берутся из нового. */
+export function normalizeSave(raw: unknown): SaveData | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const base = newSave();
+  const r = raw as Partial<SaveData>;
+  const num = (x: unknown, d: number) => (typeof x === 'number' && isFinite(x) ? x : d);
+  const owned: Record<string, number> = {};
+  if (r.owned && typeof r.owned === 'object') {
+    for (const [k, v] of Object.entries(r.owned)) owned[k] = Math.max(0, Math.floor(num(v, 0)));
+  }
+  return {
+    v: 1,
+    coins: Math.max(0, num(r.coins, 0)),
+    totalEarned: Math.max(0, num(r.totalEarned, 0)),
+    tapLevel: Math.max(0, Math.floor(num(r.tapLevel, 0))),
+    owned,
+    lastTime: num(r.lastTime, base.lastTime),
+    boostUntil: num(r.boostUntil, 0),
+    muted: !!r.muted,
+    taps: Math.max(0, Math.floor(num(r.taps, 0))),
+  };
+}
+
+export function milestoneMult(n: number): number {
+  let m = 1;
+  for (const t of MILESTONES) if (n >= t) m *= 2;
+  return m;
+}
+
+export function milestoneRange(n: number): { prev: number; next: number | null } {
+  let prev = 0;
+  for (const t of MILESTONES) {
+    if (n < t) return { prev, next: t };
+    prev = t;
+  }
+  return { prev, next: null };
+}
+
+export class GameState {
+  data: SaveData;
+  constructor(data: SaveData) {
+    this.data = data;
+  }
+
+  owned(id: string): number {
+    return this.data.owned[id] ?? 0;
+  }
+
+  producerRate(def: ProducerDef): number {
+    const n = this.owned(def.id);
+    return def.baseRate * n * milestoneMult(n);
+  }
+
+  /** На сколько вырастет доход в секунду, если купить ещё count штук (с учётом удвоений). */
+  producerGain(def: ProducerDef, count: number): number {
+    const n = this.owned(def.id);
+    const m = n + count;
+    return def.baseRate * m * milestoneMult(m) - def.baseRate * n * milestoneMult(n);
+  }
+
+  /** На сколько вырастет сила тапа после следующего улучшения (без буста). */
+  tapGain(): number {
+    return Math.pow(2, this.data.tapLevel);
+  }
+
+  /** Доход в секунду без буста. */
+  baseRate(): number {
+    let r = 0;
+    for (const p of PRODUCERS) r += this.producerRate(p);
+    return r;
+  }
+
+  boostLeft(now: number): number {
+    return Math.max(0, (this.data.boostUntil - now) / 1000);
+  }
+
+  mult(now: number): number {
+    return this.boostLeft(now) > 0 ? 2 : 1;
+  }
+
+  rate(now: number): number {
+    return this.baseRate() * this.mult(now);
+  }
+
+  tapPower(now: number): number {
+    const base = Math.pow(2, this.data.tapLevel) + this.baseRate() * TAP_RATE_SHARE;
+    return base * this.mult(now);
+  }
+
+  tapUpgradeCost(): number {
+    return Math.ceil(TAP_BASE_COST * Math.pow(TAP_COST_GROWTH, this.data.tapLevel));
+  }
+
+  /** Стоимость покупки count штук подряд. */
+  costOf(def: ProducerDef, count: number): number {
+    const n = this.owned(def.id);
+    const g = COST_GROWTH;
+    const raw = (def.baseCost * Math.pow(g, n) * (Math.pow(g, count) - 1)) / (g - 1);
+    // убираем погрешность дробей, чтобы 100.0000001 не округлилось до 101
+    return Math.ceil(raw * (1 - 1e-12));
+  }
+
+  maxAffordable(def: ProducerDef): number {
+    const n = this.owned(def.id);
+    const g = COST_GROWTH;
+    const c = this.data.coins;
+    const k = Math.floor(Math.log((c * (g - 1)) / (def.baseCost * Math.pow(g, n)) + 1) / Math.log(g));
+    return Math.max(0, k);
+  }
+
+  isUnlocked(index: number): boolean {
+    if (index === 0) return true;
+    const def = PRODUCERS[index];
+    if (this.owned(def.id) > 0) return true;
+    return this.owned(PRODUCERS[index - 1].id) > 0 || this.data.totalEarned >= def.baseCost * 0.5;
+  }
+
+  earn(amount: number) {
+    this.data.coins += amount;
+    this.data.totalEarned += amount;
+  }
+
+  /** Сколько булочек напекли, пока игрока не было. */
+  offlineEarnings(now: number): { seconds: number; amount: number } {
+    const seconds = Math.min(OFFLINE_MAX_SECONDS, Math.max(0, (now - this.data.lastTime) / 1000));
+    if (seconds < OFFLINE_MIN_SECONDS) return { seconds: 0, amount: 0 };
+    return { seconds, amount: this.baseRate() * seconds * OFFLINE_SHARE };
+  }
+}

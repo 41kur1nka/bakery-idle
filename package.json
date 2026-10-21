@@ -1,0 +1,21 @@
+{
+  "name": "bakery-idle",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host",
+    "test": "node --experimental-strip-types --no-warnings tests/economy.test.ts",
+    "zip": "npm run build && cd dist && zip -r ../bakery-yandex.zip ."
+  },
+  "dependencies": {
+    "@fontsource/rubik": "^5.3.0",
+    "phaser": "^3.90.0"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.3.5"
+  }
+}
