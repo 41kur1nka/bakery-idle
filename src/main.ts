@@ -3,7 +3,7 @@ import '@fontsource/rubik/latin-700.css';
 import '@fontsource/rubik/cyrillic-500.css';
 import '@fontsource/rubik/cyrillic-700.css';
 import Phaser from 'phaser';
-import { GameScene, W, RES, setDesignHeight } from './scenes/GameScene';
+import { GameScene, W, RES, setDesignHeight, setRenderScale } from './scenes/GameScene';
 import { GameState, newSave, normalizeSave } from './state';
 import { initYandex, loadData } from './yandex';
 
@@ -24,6 +24,9 @@ async function boot() {
   const aspect = window.innerHeight / Math.max(1, window.innerWidth);
   const h = Math.round(Math.min(1560, Math.max(1280, W * aspect)) / 2) * 2;
   setDesignHeight(h);
+  // Столько физических пикселей, сколько реально есть по ширине экрана (но не больше 1080)
+  const fitWidth = Math.min(window.innerWidth, (window.innerHeight * W) / h);
+  setRenderScale((fitWidth * (window.devicePixelRatio || 1)) / W);
 
   const game = new Phaser.Game({
     type: Phaser.AUTO,
@@ -37,6 +40,7 @@ async function boot() {
     banner: false,
   });
   game.scene.add('game', GameScene, true, { state });
+  (window as unknown as { __game: Phaser.Game }).__game = game;
 }
 
 boot();

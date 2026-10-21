@@ -9,7 +9,14 @@ import * as ya from '../yandex';
 // (камера с зумом), чтобы текст и фигуры были чёткими на телефонах.
 export const W = 720;
 export let H = 1280;
-export const RES = 1.5;
+export let RES = 1.5;
+/** Булка нарисована в текстуре 570px и всегда показывается шириной ~380 дизайн-пикселей. */
+const BUN_S = 1 / 1.5;
+
+/** Разрешение холста под реальный экран: на слабых телефонах меньше пикселей — выше FPS. */
+export function setRenderScale(r: number) {
+  RES = Math.max(1, Math.min(1.5, Math.round(r * 4) / 4));
+}
 
 const FONT = 'Rubik, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
 
@@ -94,7 +101,7 @@ export class GameScene extends Phaser.Scene {
   private uiTimer = 0;
   private localSaveTimer = 0;
   private cloudSaveTimer = 0;
-  private floats = 0;
+  private floatPool: Phaser.GameObjects.Text[] = [];
   private unlocked = new Set<number>();
   private boostWasActive = false;
 
@@ -126,6 +133,7 @@ export class GameScene extends Phaser.Scene {
 
     PRODUCERS.forEach((_, i) => this.state.isUnlocked(i) && this.unlocked.add(i));
     this.refreshAll(true);
+    this.cullRows();
 
     // Игра готова к взаимодействию — сообщаем Яндексу
     document.getElementById('loader')?.remove();
@@ -170,7 +178,7 @@ export class GameScene extends Phaser.Scene {
     this.add.image(W / 2, BUN_Y, 'glow').setScale(1.4).setAlpha(0.8);
     this.rays = this.add.image(W / 2, BUN_Y, 'rays').setScale(0.85).setAlpha(0.7);
 
-    this.bun = this.add.image(W / 2, BUN_Y, 'bun').setScale(1 / RES);
+    this.bun = this.add.image(W / 2, BUN_Y, 'bun').setScale(BUN_S);
     const tw = this.bun.width;
     const th = this.bun.height;
     this.bun.setInteractive({
@@ -192,7 +200,7 @@ export class GameScene extends Phaser.Scene {
       alpha: { start: 1, end: 0 },
       rotate: { min: 0, max: 360 },
       emitting: false,
-    });
+    }).setDepth(40);
   }
 
   private buildBoost() {
@@ -223,16 +231,23 @@ export class GameScene extends Phaser.Scene {
     g.fillStyle(0x6b3f22, 1).fillRoundedRect(0, PANEL_TOP, W, H - PANEL_TOP + 40, 36);
     g.fillStyle(0x84522e, 1).fillRoundedRect(0, PANEL_TOP + 6, W, H - PANEL_TOP + 40, 36);
 
-    this.txt(36, PANEL_TOP + 47, 'Магазин', 34, '#fff2dc').setOrigin(0, 0.5);
+    // Шапка магазина рисуется поверх списка и закрывает строки при прокрутке —
+    // так не нужна маска (на части мобильных видеокарт маски ломают отрисовку)
+    const head = this.add.graphics().setDepth(2);
+    const hh = LIST_TOP - PANEL_TOP - 4;
+    head.fillStyle(0x6b3f22, 1).fillRoundedRect(0, PANEL_TOP, W, hh, { tl: 36, tr: 36, bl: 0, br: 0 });
+    head.fillStyle(0x84522e, 1).fillRoundedRect(0, PANEL_TOP + 6, W, hh - 6, { tl: 36, tr: 36, bl: 0, br: 0 });
+
+    this.txt(36, PANEL_TOP + 47, 'Магазин', 34, '#fff2dc').setOrigin(0, 0.5).setDepth(3);
 
     const modes: BuyMode[] = [1, 10, 'max'];
     modes.forEach((mode, i) => {
       const x = 470 + i * 84;
       const y = PANEL_TOP + 47;
-      const g2 = this.add.graphics();
+      const g2 = this.add.graphics().setDepth(3);
       const t = this.txt(x, y, mode === 'max' ? 'MAX' : `×${mode}`, 24, '#fff');
-      t.setOrigin(0.5);
-      const z = this.add.zone(x, y, 78, 52).setInteractive({ useHandCursor: true });
+      t.setOrigin(0.5).setDepth(3);
+      const z = this.add.zone(x, y, 78, 52).setDepth(3).setInteractive({ useHandCursor: true });
       z.on('pointerdown', () => {
         if (this.modal) return;
         this.buyMode = mode;
@@ -256,10 +271,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private buildList() {
-    this.list = this.add.container(0, LIST_TOP);
-    const maskG = this.make.graphics({}, false);
-    maskG.fillStyle(0xffffff).fillRect(0, LIST_TOP - 6, W, LIST_BOTTOM - LIST_TOP + 16);
-    this.list.setMask(maskG.createGeometryMask());
+    this.list = this.add.container(0, LIST_TOP).setDepth(1);
 
     const indices = [-1, ...PRODUCERS.map((_, i) => i)];
     indices.forEach((index, i) => this.rows.push(this.makeRow(index, i * ROW_STEP)));
@@ -325,6 +337,15 @@ export class GameScene extends Phaser.Scene {
   private setScroll(v: number) {
     this.scrollY = Phaser.Math.Clamp(v, 0, this.maxScroll);
     this.list.y = LIST_TOP - this.scrollY;
+    this.cullRows();
+  }
+
+  /** Прячем строки, ушедшие за шапку или за низ экрана: меньше рисовать. */
+  private cullRows() {
+    for (const r of this.rows) {
+      const top = this.list.y + r.c.y;
+      r.c.setVisible(top >= PANEL_TOP && top < H);
+    }
   }
 
   private onListTap(x: number, y: number) {
@@ -347,28 +368,31 @@ export class GameScene extends Phaser.Scene {
     sfx.tap();
 
     this.squish?.stop();
-    this.bun.setScale((1 / RES) * 0.9);
-    this.squish = this.tweens.add({ targets: this.bun, scaleX: 1 / RES, scaleY: 1 / RES, duration: 160, ease: 'Back.out' });
+    this.bun.setScale(BUN_S * 0.9);
+    this.squish = this.tweens.add({ targets: this.bun, scaleX: BUN_S, scaleY: BUN_S, duration: 160, ease: 'Back.out' });
 
     this.crumbs.explode(6, p.worldX, p.worldY);
     this.floatText(p.worldX + Phaser.Math.Between(-25, 25), p.worldY - 30, '+' + fmt(power), '#ffffff');
     this.refreshHeader();
   }
 
+  /** Всплывающие «+N» берутся из готового набора: создавать текст на каждый тап дорого. */
   private floatText(x: number, y: number, s: string, color: string, size = 42) {
-    if (this.floats > 30) return;
-    this.floats++;
-    const t = this.txt(x, y, s, size, color, { stroke: '#6b3f22', strokeThickness: 7 }).setOrigin(0.5).setDepth(50);
+    let t = this.floatPool.find((o) => !o.active);
+    if (!t) {
+      if (this.floatPool.length >= 24) return;
+      t = this.txt(0, 0, '', 42, '#fff', { stroke: '#6b3f22', strokeThickness: 7 }).setOrigin(0.5).setDepth(50);
+      this.floatPool.push(t);
+    }
+    t.setActive(true).setVisible(true).setPosition(x, y).setAlpha(1).setColor(color).setFontSize(size).setText(s);
+    const obj = t;
     this.tweens.add({
-      targets: t,
+      targets: obj,
       y: y - 130,
       alpha: { from: 1, to: 0 },
       duration: 900,
       ease: 'Cubic.out',
-      onComplete: () => {
-        t.destroy();
-        this.floats--;
-      },
+      onComplete: () => obj.setActive(false).setVisible(false),
     });
   }
 
