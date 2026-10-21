@@ -74,6 +74,13 @@ export const sfx = {
   milestone() {
     [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.16, 'triangle', 0.22, undefined, i * 0.08));
   },
+  goldenAppear() {
+    tone(1318, 0.18, 'sine', 0.12);
+    tone(1760, 0.25, 'sine', 0.1, undefined, 0.12);
+  },
+  golden() {
+    [784, 988, 1175, 1568, 1976].forEach((f, i) => tone(f, 0.18, 'triangle', 0.2, undefined, i * 0.06));
+  },
   denied() {
     tone(180, 0.12, 'square', 0.08, 140);
   },

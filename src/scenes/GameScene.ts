@@ -1,6 +1,10 @@
 import Phaser from 'phaser';
 import { fmt, fmtDuration, fmtTime } from '../format';
-import { GameState, PRODUCERS, BOOST_SECONDS, milestoneRange } from '../state';
+import {
+  GameState, PRODUCERS, BOOST_SECONDS, milestoneRange,
+  GOLDEN_FIRST_SECONDS, GOLDEN_MIN_SECONDS, GOLDEN_MAX_SECONDS, GOLDEN_LIFETIME_SECONDS,
+  GOLDEN_FRENZY_CHANCE, FRENZY_MULT, FRENZY_SECONDS,
+} from '../state';
 import { createTextures, createUiTextures, TEX_SCALE } from '../textures';
 import { sfx, setAdPaused, setMuted } from '../audio';
 import * as ya from '../yandex';
@@ -12,6 +16,8 @@ export let H = 1280;
 export let RES = 1.5;
 /** Булка нарисована в текстуре 570px и всегда показывается шириной ~380 дизайн-пикселей. */
 const BUN_S = 1 / 1.5;
+/** Текстуры золотой булки нарисованы в 1.5 раза крупнее экранного размера. */
+const RES_TEX = 1.5;
 
 /** Разрешение холста под реальный экран: на слабых телефонах меньше пикселей — выше FPS. */
 export function setRenderScale(r: number) {
@@ -75,6 +81,10 @@ export class GameScene extends Phaser.Scene {
   private coinsText!: Phaser.GameObjects.Text;
   private coinIcon!: Phaser.GameObjects.Image;
   private rateText!: Phaser.GameObjects.Text;
+  private frenzyText!: Phaser.GameObjects.Text;
+  private golden: Phaser.GameObjects.Container | null = null;
+  private nextGoldenAt = Date.now() + GOLDEN_FIRST_SECONDS * 1000;
+  private frenzyWasActive = false;
   private bun!: Phaser.GameObjects.Image;
   private rays!: Phaser.GameObjects.Image;
   private squish: Phaser.Tweens.Tween | null = null;
@@ -167,6 +177,10 @@ export class GameScene extends Phaser.Scene {
     this.coinIcon = this.add.image(0, 92 + HEADER_SHIFT, 'bun_small').setScale(0.9);
     this.coinsText = this.txt(W / 2, 92 + HEADER_SHIFT, '0', 68, '#5a3215', { stroke: '#fff4e2', strokeThickness: 10 }).setOrigin(0.5);
     this.rateText = this.txt(W / 2, 150 + HEADER_SHIFT, '', 28, '#7a4a25').setOrigin(0.5);
+    this.frenzyText = this.txt(W / 2, 198 + HEADER_SHIFT, '', 30, '#ffffff', { stroke: '#d9480f', strokeThickness: 8 })
+      .setOrigin(0.5)
+      .setVisible(false);
+    this.tweens.add({ targets: this.frenzyText, scale: { from: 1, to: 1.08 }, duration: 300, yoyo: true, repeat: -1 });
 
     const muteBg = this.add.circle(660, 56, 34, 0xffffff, 0.55).setInteractive({ useHandCursor: true });
     this.muteText = this.txt(660, 56, '', 34, '#000').setOrigin(0.5);
@@ -386,7 +400,8 @@ export class GameScene extends Phaser.Scene {
     this.squish = this.tweens.add({ targets: this.bun, scaleX: BUN_S, scaleY: BUN_S, duration: 160, ease: 'Back.out' });
 
     this.crumbs.explode(6, p.worldX, p.worldY);
-    this.floatText(p.worldX + Phaser.Math.Between(-25, 25), p.worldY - 30, '+' + fmt(power), '#ffffff');
+    const frenzy = this.state.frenzyLeft(now) > 0;
+    this.floatText(p.worldX + Phaser.Math.Between(-25, 25), p.worldY - 30, '+' + fmt(power), frenzy ? '#ffe066' : '#ffffff', frenzy ? 50 : 42);
     this.refreshHeader();
   }
 
@@ -527,6 +542,18 @@ export class GameScene extends Phaser.Scene {
   // ---------------- офлайн-доход ----------------
 
   private showOfflinePopup(seconds: number, amount: number) {
+    this.showRewardPopup({
+      title: 'С возвращением!',
+      sub: `Пока вас не было (${fmtDuration(seconds)}),\nпекари напекли:`,
+      amount,
+      icon: 'bun',
+      iconScale: 0.25,
+      adMult: 3,
+    });
+  }
+
+  /** Окно награды: «Забрать» или «Забрать ×N» за рекламу. */
+  private showRewardPopup(o: { title: string; sub: string; amount: number; icon: string; iconScale: number; adMult: number }) {
     if (this.modal) return;
     ya.gameplayStop();
     const dy = Math.round((H - 1280) / 2);
@@ -538,13 +565,10 @@ export class GameScene extends Phaser.Scene {
     g.fillStyle(0x5e371d, 1).fillRoundedRect(70, 352, 580, 530, 36);
     g.fillStyle(0xfff6e8, 1).fillRoundedRect(70, 342, 580, 530, 36);
 
-    const title = this.txt(W / 2, 405, 'С возвращением!', 40, '#5a3215').setOrigin(0.5);
-    const sub = this.txt(W / 2, 468, `Пока вас не было (${fmtDuration(seconds)}),\nпекари напекли:`, 24, '#8a5d3b', {
-      fontStyle: '500',
-      align: 'center',
-    }).setOrigin(0.5);
-    const icon = this.add.image(W / 2, 568, 'bun').setScale(0.25);
-    const amountT = this.txt(W / 2, 650, '+' + fmt(amount), 48, '#5a3215').setOrigin(0.5);
+    const title = this.txt(W / 2, 405, o.title, 40, '#5a3215').setOrigin(0.5);
+    const sub = this.txt(W / 2, 468, o.sub, 24, '#8a5d3b', { fontStyle: '500', align: 'center' }).setOrigin(0.5);
+    const icon = this.add.image(W / 2, 568, o.icon).setScale(o.iconScale);
+    const amountT = this.txt(W / 2, 650, '+' + fmt(o.amount), 48, '#5a3215').setOrigin(0.5);
 
     const mkBtn = (y: number, label: string, main: number, shadeC: number, onTap: () => void) => {
       const bg = this.add.graphics();
@@ -558,9 +582,12 @@ export class GameScene extends Phaser.Scene {
 
     c.add([shade, g, title, sub, icon, amountT]);
 
+    let done = false;
     const close = (mult: number) => {
-      this.state.earn(amount * mult);
-      this.floatText(W / 2, BUN_Y - 120, '+' + fmt(amount * mult), '#fff8e0', 52);
+      if (done) return;
+      done = true;
+      this.state.earn(o.amount * mult);
+      this.floatText(W / 2, BUN_Y - 120, '+' + fmt(o.amount * mult), '#fff8e0', 52);
       c.destroy();
       this.modal = null;
       this.lastTick = Date.now();
@@ -569,12 +596,12 @@ export class GameScene extends Phaser.Scene {
       ya.gameplayStart();
     };
 
-    mkBtn(745, '▶  Забрать ×3', 0x8a5cd6, 0x6640a8, () => {
+    mkBtn(745, `▶  Забрать ×${o.adMult}`, 0x8a5cd6, 0x6640a8, () => {
       sfx.click();
       this.lastAdAt = Date.now();
       ya.showRewarded(
         { onStart: () => this.adHooks.onStart(), onEnd: () => this.adHooks.onEnd() },
-        () => close(3),
+        () => close(o.adMult),
       );
     });
     mkBtn(825, 'Забрать', 0x5fbf4a, 0x3f8f30, () => {
@@ -585,6 +612,108 @@ export class GameScene extends Phaser.Scene {
 
     c.setAlpha(0);
     this.tweens.add({ targets: c, alpha: 1, duration: 250 });
+  }
+
+  // ---------------- золотая булочка ----------------
+
+  private scheduleGolden(minS = GOLDEN_MIN_SECONDS, maxS = GOLDEN_MAX_SECONDS) {
+    this.nextGoldenAt = Date.now() + Phaser.Math.Between(minS, maxS) * 1000;
+  }
+
+  private spawnGolden() {
+    const fromLeft = Math.random() < 0.5;
+    const top = 230 + HEADER_SHIFT;
+    const bottom = BOOST_Y - 110;
+    const baseY = Phaser.Math.Between(top, Math.max(top, bottom));
+    const x0 = fromLeft ? -90 : W + 90;
+    const x1 = fromLeft ? W + 90 : -90;
+
+    const rays = this.add.image(0, 0, 'rays').setScale(0.42).setAlpha(0.9).setTint(0xffe27a);
+    const bun = this.add.image(0, 0, 'bun_gold').setScale(1 / RES_TEX);
+    const c = this.add.container(x0, baseY, [rays, bun]).setDepth(45);
+    c.setSize(170, 150);
+    c.setInteractive({ useHandCursor: true }); // зона больше самой булки — по ней легко попасть пальцем
+    this.golden = c;
+    sfx.goldenAppear();
+
+    const life = GOLDEN_LIFETIME_SECONDS * 1000;
+    const phase = Math.random() * Math.PI * 2;
+    const fly = this.tweens.addCounter({
+      from: 0,
+      to: 1,
+      duration: life,
+      onUpdate: (tw) => {
+        const t = tw.getValue() ?? 0;
+        c.x = x0 + (x1 - x0) * t;
+        c.y = baseY + Math.sin(t * Math.PI * 4 + phase) * 45;
+        bun.angle = Math.sin(t * Math.PI * 10) * 12;
+        rays.angle += 2;
+      },
+      onComplete: () => {
+        if (this.golden !== c) return;
+        this.golden = null;
+        c.destroy();
+        this.scheduleGolden();
+      },
+    });
+    // искорки за булочкой
+    const trail = this.time.addEvent({
+      delay: 160,
+      loop: true,
+      callback: () => {
+        if (!c.active) return trail.remove();
+        const sp = this.add.image(c.x + Phaser.Math.Between(-30, 30), c.y + Phaser.Math.Between(-20, 30), 'sparkle').setDepth(44).setScale(0.7);
+        this.tweens.add({ targets: sp, alpha: 0, scale: 0.1, duration: 600, onComplete: () => sp.destroy() });
+      },
+    });
+
+    c.on('pointerdown', () => {
+      if (this.modal || this.adPlaying || this.golden !== c) return;
+      this.golden = null;
+      fly.stop();
+      trail.remove();
+      this.catchGolden(c.x, c.y);
+      this.tweens.add({ targets: c, scale: 1.6, alpha: 0, duration: 250, onComplete: () => c.destroy() });
+    });
+  }
+
+  /** force — только для тестов: выбрать награду явно. */
+  private catchGolden(x: number, y: number, force?: 'coins' | 'frenzy') {
+    const now = Date.now();
+    this.state.data.golden++;
+    sfx.golden();
+    for (let i = 0; i < 12; i++) {
+      const sp = this.add.image(x, y, 'sparkle').setDepth(46);
+      const a = (i / 12) * Math.PI * 2;
+      this.tweens.add({
+        targets: sp,
+        x: x + Math.cos(a) * 140,
+        y: y + Math.sin(a) * 140,
+        alpha: 0,
+        angle: 180,
+        duration: 650,
+        ease: 'Cubic.out',
+        onComplete: () => sp.destroy(),
+      });
+    }
+    this.scheduleGolden();
+
+    const frenzy = force ? force === 'frenzy' : this.state.frenzyLeft(now) <= 0 && Math.random() < GOLDEN_FRENZY_CHANCE;
+    if (frenzy) {
+      this.state.frenzyUntil = now + FRENZY_SECONDS * 1000;
+      this.toast(`⚡ Тап-лихорадка! ×${FRENZY_MULT} на ${FRENZY_SECONDS} сек`);
+      this.refreshAll(true);
+    } else {
+      this.showRewardPopup({
+        title: 'Золотая булочка!',
+        sub: 'Внутри оказался мешок\nсвежих булок:',
+        amount: this.state.goldenCoins(now),
+        icon: 'bun_gold',
+        iconScale: 0.7,
+        adMult: 2,
+      });
+    }
+    this.saveLocal();
   }
 
   // ---------------- жизненный цикл, сохранения ----------------
@@ -638,6 +767,12 @@ export class GameScene extends Phaser.Scene {
 
     this.rays.angle += deltaMs * 0.006;
 
+    // золотая булочка: только во время игры и когда уже есть доход или игрок потапал
+    if (!paused && !this.golden && now >= this.nextGoldenAt) {
+      if (this.state.baseRate() > 0 || this.state.data.taps >= 20) this.spawnGolden();
+      else this.scheduleGolden(10, 20);
+    }
+
     // инерция прокрутки
     if (!this.drag && Math.abs(this.scrollVel) > 0.1) {
       this.setScroll(this.scrollY + this.scrollVel);
@@ -674,6 +809,11 @@ export class GameScene extends Phaser.Scene {
     this.coinIcon.setX(W / 2 - this.coinsText.width / 2 - 42);
     const r = this.state.rate(now);
     this.rateText.setText(r > 0 ? `${fmt(r)} в секунду` : 'Купи ученика, чтобы булки пеклись сами');
+    const fl = this.state.frenzyLeft(now);
+    this.frenzyText.setVisible(fl > 0);
+    if (fl > 0) this.frenzyText.setText(`⚡ Тап ×${FRENZY_MULT} · ${fmtTime(fl)}`);
+    if (this.frenzyWasActive && fl <= 0) this.toast('Лихорадка закончилась');
+    this.frenzyWasActive = fl > 0;
   }
 
   private refreshBoost() {

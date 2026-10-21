@@ -9,8 +9,32 @@ function canvasTex(scene: Phaser.Scene, key: string, w: number, h: number, draw:
   tex.refresh();
 }
 
+interface BunPalette {
+  crust: string;
+  body: [string, string, string, string];
+  slit: string;
+  slitLight: string;
+  seed: string;
+}
+
+const BUN_PLAIN: BunPalette = {
+  crust: '#b5651d',
+  body: ['#ffe2a1', '#f5b65a', '#d9822b', '#a9561a'],
+  slit: 'rgba(140, 70, 20, 0.55)',
+  slitLight: 'rgba(255, 230, 170, 0.6)',
+  seed: '#fff6df',
+};
+
+const BUN_GOLD: BunPalette = {
+  crust: '#b8860b',
+  body: ['#fffbe0', '#ffe066', '#f2b705', '#a8760a'],
+  slit: 'rgba(150, 100, 0, 0.5)',
+  slitLight: 'rgba(255, 255, 220, 0.8)',
+  seed: '#ffffff',
+};
+
 /** Пышная булочка с кунжутом. */
-function drawBun(c: CanvasRenderingContext2D, w: number, h: number) {
+function drawBun(c: CanvasRenderingContext2D, w: number, h: number, pal: BunPalette = BUN_PLAIN) {
   const cx = w / 2;
   const cy = h / 2 + h * 0.04;
   const rx = w * 0.44;
@@ -23,17 +47,17 @@ function drawBun(c: CanvasRenderingContext2D, w: number, h: number) {
   c.fill();
 
   // нижняя корочка
-  c.fillStyle = '#b5651d';
+  c.fillStyle = pal.crust;
   c.beginPath();
   c.ellipse(cx, cy + ry * 0.12, rx, ry * 0.88, 0, 0, Math.PI * 2);
   c.fill();
 
   // основное тело
   const g = c.createRadialGradient(cx - rx * 0.3, cy - ry * 0.55, rx * 0.1, cx, cy, rx * 1.05);
-  g.addColorStop(0, '#ffe2a1');
-  g.addColorStop(0.35, '#f5b65a');
-  g.addColorStop(0.75, '#d9822b');
-  g.addColorStop(1, '#a9561a');
+  g.addColorStop(0, pal.body[0]);
+  g.addColorStop(0.35, pal.body[1]);
+  g.addColorStop(0.75, pal.body[2]);
+  g.addColorStop(1, pal.body[3]);
   c.fillStyle = g;
   c.beginPath();
   c.ellipse(cx, cy, rx * 0.97, ry * 0.92, 0, 0, Math.PI * 2);
@@ -49,7 +73,7 @@ function drawBun(c: CanvasRenderingContext2D, w: number, h: number) {
   c.fill();
 
   // надрезы
-  c.strokeStyle = 'rgba(140, 70, 20, 0.55)';
+  c.strokeStyle = pal.slit;
   c.lineWidth = w * 0.022;
   c.lineCap = 'round';
   for (let i = -1; i <= 1; i++) {
@@ -59,7 +83,7 @@ function drawBun(c: CanvasRenderingContext2D, w: number, h: number) {
     c.quadraticCurveTo(x + rx * 0.02, cy, x - rx * 0.1, cy + ry * 0.38);
     c.stroke();
   }
-  c.strokeStyle = 'rgba(255, 230, 170, 0.6)';
+  c.strokeStyle = pal.slitLight;
   c.lineWidth = w * 0.008;
   for (let i = -1; i <= 1; i++) {
     c.beginPath();
@@ -80,7 +104,7 @@ function drawBun(c: CanvasRenderingContext2D, w: number, h: number) {
     c.save();
     c.translate(x, y);
     c.rotate(rnd() * Math.PI);
-    c.fillStyle = '#fff6df';
+    c.fillStyle = pal.seed;
     c.beginPath();
     c.ellipse(0, 0, w * 0.014, w * 0.007, 0, 0, Math.PI * 2);
     c.fill();
@@ -140,6 +164,7 @@ export function createTextures(scene: Phaser.Scene, W: number, H: number) {
 
   canvasTex(scene, 'bun', 570, 485, (c) => drawBun(c, 570, 485));
   canvasTex(scene, 'bun_small', 64, 54, (c) => drawBun(c, 64, 54));
+  canvasTex(scene, 'bun_gold', 210, 179, (c) => drawBun(c, 210, 179, BUN_GOLD));
 
   canvasTex(scene, 'crumb', 18, 18, (c) => {
     const g = c.createRadialGradient(7, 7, 1, 9, 9, 9);

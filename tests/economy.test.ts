@@ -1,7 +1,7 @@
 // Проверка экономики: node --experimental-strip-types tests/economy.test.ts
 import {
   GameState, PRODUCERS, COST_GROWTH, MILESTONES, OFFLINE_MAX_SECONDS, OFFLINE_SHARE,
-  milestoneMult, newSave, normalizeSave,
+  milestoneMult, newSave, normalizeSave, FRENZY_MULT, GOLDEN_COINS_SECONDS,
 } from '../src/state.ts';
 
 let failed = 0;
@@ -104,7 +104,26 @@ for (const def of PRODUCERS) {
   check(s.isUnlocked(1) && !s.isUnlocked(2), 'ученик открывает печь');
 }
 
-// 9. Битые сохранения не ломают игру
+// 9. Золотая булочка и тап-лихорадка
+{
+  const s = new GameState(newSave());
+  const now = 5_000_000;
+  check(s.goldenCoins(now) >= 30, 'мешок булок в начале игры не пустой');
+  s.data.owned.oven = 20;
+  check(near(s.goldenCoins(now), s.baseRate() * GOLDEN_COINS_SECONDS), 'мешок = доход за 90 сек');
+  s.data.boostUntil = now + 10_000;
+  check(near(s.goldenCoins(now), s.baseRate() * 2 * GOLDEN_COINS_SECONDS), 'мешок учитывает буст');
+  const t0 = s.tapPower(now);
+  s.frenzyUntil = now + 15_000;
+  check(near(s.tapPower(now), t0 * FRENZY_MULT), 'лихорадка умножает тап');
+  check(near(s.tapPower(now + 16_000), s.tapPower(now + 16_000)), 'лихорадка');
+  s.data.boostUntil = 0;
+  check(s.frenzyLeft(now + 16_000) === 0 && near(s.tapPower(now + 16_000), t0 / 2), 'лихорадка заканчивается');
+  const raw = { ...newSave(), golden: 5 };
+  check(normalizeSave(raw)!.golden === 5 && normalizeSave({ coins: 1 })!.golden === 0, 'счётчик золотых булок сохраняется');
+}
+
+// 10. Битые сохранения не ломают игру
 check(normalizeSave(null) === null, 'пустое сохранение');
 const fixed = normalizeSave({ coins: 'abc', owned: { oven: -5, baker: 2.7 } })!;
 check(fixed.coins === 0 && fixed.owned.oven === 0 && fixed.owned.baker === 2, 'починка битого сохранения');

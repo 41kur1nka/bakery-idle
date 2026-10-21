@@ -35,6 +35,18 @@ export const OFFLINE_MAX_SECONDS = 2 * 60 * 60;
 export const OFFLINE_SHARE = 0.5;
 export const OFFLINE_MIN_SECONDS = 60;
 
+// Золотая булочка
+export const GOLDEN_FIRST_SECONDS = 35;
+export const GOLDEN_MIN_SECONDS = 60;
+export const GOLDEN_MAX_SECONDS = 120;
+export const GOLDEN_LIFETIME_SECONDS = 9;
+/** Мешок булок = доход за столько секунд (или столько тапов, если доход ещё маленький). */
+export const GOLDEN_COINS_SECONDS = 90;
+export const GOLDEN_COINS_TAPS = 25;
+export const GOLDEN_FRENZY_CHANCE = 0.4;
+export const FRENZY_MULT = 7;
+export const FRENZY_SECONDS = 15;
+
 export interface SaveData {
   v: number;
   coins: number;
@@ -45,6 +57,8 @@ export interface SaveData {
   boostUntil: number;
   muted: boolean;
   taps: number;
+  /** сколько золотых булочек поймано */
+  golden: number;
 }
 
 export function newSave(): SaveData {
@@ -58,6 +72,7 @@ export function newSave(): SaveData {
     boostUntil: 0,
     muted: false,
     taps: 0,
+    golden: 0,
   };
 }
 
@@ -81,6 +96,7 @@ export function normalizeSave(raw: unknown): SaveData | null {
     boostUntil: num(r.boostUntil, 0),
     muted: !!r.muted,
     taps: Math.max(0, Math.floor(num(r.taps, 0))),
+    golden: Math.max(0, Math.floor(num(r.golden, 0))),
   };
 }
 
@@ -101,6 +117,8 @@ export function milestoneRange(n: number): { prev: number; next: number | null }
 
 export class GameState {
   data: SaveData;
+  /** Тап-лихорадка (не сохраняется: длится секунды) */
+  frenzyUntil = 0;
   constructor(data: SaveData) {
     this.data = data;
   }
@@ -147,7 +165,18 @@ export class GameState {
 
   tapPower(now: number): number {
     const base = Math.pow(2, this.data.tapLevel) + this.baseRate() * TAP_RATE_SHARE;
-    return base * this.mult(now);
+    return base * this.mult(now) * (this.frenzyLeft(now) > 0 ? FRENZY_MULT : 1);
+  }
+
+  frenzyLeft(now: number): number {
+    return Math.max(0, (this.frenzyUntil - now) / 1000);
+  }
+
+  /** Награда «мешок булок» за золотую булочку. */
+  goldenCoins(now: number): number {
+    const byRate = this.baseRate() * this.mult(now) * GOLDEN_COINS_SECONDS;
+    const byTaps = Math.pow(2, this.data.tapLevel) * GOLDEN_COINS_TAPS;
+    return Math.max(byRate, byTaps, 30);
   }
 
   tapUpgradeCost(): number {
