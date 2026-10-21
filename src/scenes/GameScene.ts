@@ -5,6 +5,7 @@ import {
   GOLDEN_FIRST_SECONDS, GOLDEN_MIN_SECONDS, GOLDEN_MAX_SECONDS, GOLDEN_LIFETIME_SECONDS,
   GOLDEN_FRENZY_CHANCE, FRENZY_MULT, FRENZY_SECONDS,
 } from '../state';
+import { ensureQuest, questProgress, questText, claimQuest } from '../quests';
 import { createTextures, createUiTextures, TEX_SCALE } from '../textures';
 import { sfx, setAdPaused, setMuted } from '../audio';
 import * as ya from '../yandex';
@@ -85,6 +86,17 @@ export class GameScene extends Phaser.Scene {
   private golden: Phaser.GameObjects.Container | null = null;
   private nextGoldenAt = Date.now() + GOLDEN_FIRST_SECONDS * 1000;
   private frenzyWasActive = false;
+  private quest!: {
+    c: Phaser.GameObjects.Container;
+    bg: Phaser.GameObjects.Image;
+    title: Phaser.GameObjects.Text;
+    right: Phaser.GameObjects.Text;
+    barFill: Phaser.GameObjects.Image;
+    barBg: Phaser.GameObjects.Image;
+    key: string;
+    doneShown: boolean;
+    pulse: Phaser.Tweens.Tween | null;
+  };
   private bun!: Phaser.GameObjects.Image;
   private rays!: Phaser.GameObjects.Image;
   private squish: Phaser.Tweens.Tween | null = null;
@@ -135,7 +147,9 @@ export class GameScene extends Phaser.Scene {
     setMuted(this.state.data.muted);
 
     this.add.image(0, 0, 'bg').setOrigin(0);
+    ensureQuest(this.state);
     this.buildHeader();
+    this.buildQuest();
     this.buildBun();
     this.buildBoost();
     this.buildPanel();
@@ -177,7 +191,7 @@ export class GameScene extends Phaser.Scene {
     this.coinIcon = this.add.image(0, 92 + HEADER_SHIFT, 'bun_small').setScale(0.9);
     this.coinsText = this.txt(W / 2, 92 + HEADER_SHIFT, '0', 68, '#5a3215', { stroke: '#fff4e2', strokeThickness: 10 }).setOrigin(0.5);
     this.rateText = this.txt(W / 2, 150 + HEADER_SHIFT, '', 28, '#7a4a25').setOrigin(0.5);
-    this.frenzyText = this.txt(W / 2, 198 + HEADER_SHIFT, '', 30, '#ffffff', { stroke: '#d9480f', strokeThickness: 8 })
+    this.frenzyText = this.txt(W / 2, 150 + HEADER_SHIFT, '', 30, '#ffffff', { stroke: '#d9480f', strokeThickness: 8 })
       .setOrigin(0.5)
       .setVisible(false);
     this.tweens.add({ targets: this.frenzyText, scale: { from: 1, to: 1.08 }, duration: 300, yoyo: true, repeat: -1 });
@@ -193,6 +207,97 @@ export class GameScene extends Phaser.Scene {
       this.saveLocal();
     });
     this.updateMute();
+  }
+
+  // ---------------- задания ----------------
+
+  private buildQuest() {
+    const y = 214 + HEADER_SHIFT;
+    const k = 1 / TEX_SCALE;
+    const bg = this.add.image(0, 0, 'quest_bg').setScale(k);
+    const icon = this.txt(-272, -1, '📜', 30, '#000').setOrigin(0.5);
+    const title = this.txt(-238, -13, '', 22, '#4a2c17').setOrigin(0, 0.5);
+    const barBg = this.add.image(-238, 13, 'qbar_bg').setOrigin(0, 0.5).setScale(k);
+    const barFill = this.add.image(-238, 13, 'qbar_fill').setOrigin(0, 0.5).setScale(k);
+    const right = this.txt(292, 0, '', 22, '#8a5d3b', { align: 'right' }).setOrigin(1, 0.5);
+    const zone = this.add.zone(0, 0, 620, 70).setInteractive({ useHandCursor: true });
+    zone.on('pointerdown', () => this.onQuestTap());
+    const c = this.add.container(W / 2, y, [bg, icon, title, barBg, barFill, right, zone]).setDepth(5);
+    this.quest = { c, bg, title, right, barFill, barBg, key: '', doneShown: false, pulse: null };
+  }
+
+  private refreshQuest(force: boolean) {
+    const q = this.state.data.quest;
+    if (!q || !this.quest) return;
+    const pr = questProgress(q, this.state);
+    const big = q.type === 'earn' || q.type === 'rate';
+    const curS = big ? fmt(pr.cur) : String(Math.floor(pr.cur));
+    const tgtS = big ? fmt(pr.target) : String(pr.target);
+    const key = `${q.n}|${pr.done}|${curS}`;
+    if (!force && key === this.quest.key) return;
+    this.quest.key = key;
+    const u = this.quest;
+    if (pr.done) {
+      u.bg.setTexture('quest_done');
+      u.title.setText('Задание выполнено!').setColor('#ffffff').setY(-13);
+      u.right.setText(`Забрать
++${fmt(q.reward)}`).setColor('#ffffff').setFontSize(20);
+      u.barBg.setVisible(false);
+      u.barFill.setVisible(false);
+      if (!u.doneShown) {
+        u.doneShown = true;
+        sfx.buy();
+        u.pulse = this.tweens.add({ targets: u.c, scale: { from: 1, to: 1.05 }, duration: 420, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+      }
+      return;
+    }
+    u.doneShown = false;
+    u.pulse?.stop();
+    u.pulse = null;
+    u.c.setScale(1);
+    u.bg.setTexture('quest_bg');
+    u.title.setText(questText(q, fmt)).setColor('#4a2c17');
+    // длинный текст уменьшаем, чтобы он влез в плашку
+    u.title.setFontSize(22);
+    if (u.title.width > 400) u.title.setFontSize(Math.floor((22 * 400) / u.title.width));
+    u.right.setText(`${curS}/${tgtS}
+🎁 +${fmt(q.reward)}`).setColor('#8a5d3b').setFontSize(18);
+    u.barBg.setVisible(true);
+    const p = pr.target > 0 ? pr.cur / pr.target : 0;
+    u.barFill.setVisible(p > 0);
+    if (p > 0) u.barFill.setCrop(0, 0, Math.max(10, 330 * Math.min(1, p)) * TEX_SCALE, u.barFill.height);
+  }
+
+  private onQuestTap() {
+    if (this.modal || this.adPlaying) return;
+    const q = this.state.data.quest;
+    if (!q) return;
+    if (!questProgress(q, this.state).done) {
+      sfx.click();
+      this.tweens.add({ targets: this.quest.c, x: { from: W / 2 + 8, to: W / 2 }, duration: 220, ease: 'Bounce.out' });
+      if (q.type === 'buy' || q.type === 'tapLevel') this.toast('Загляни в магазин 👇');
+      return;
+    }
+    const reward = claimQuest(this.state);
+    sfx.milestone();
+    // искры летят от задания к счётчику
+    const from = { x: this.quest.c.x, y: this.quest.c.y };
+    for (let i = 0; i < 10; i++) {
+      const sp = this.add.image(from.x + Phaser.Math.Between(-200, 200), from.y, 'sparkle').setDepth(55);
+      this.tweens.add({
+        targets: sp,
+        x: this.coinIcon.x,
+        y: this.coinIcon.y,
+        scale: { from: 1.2, to: 0.3 },
+        duration: 500 + i * 40,
+        ease: 'Cubic.in',
+        onComplete: () => sp.destroy(),
+      });
+    }
+    this.floatText(W / 2, this.coinsText.y + 50, '+' + fmt(reward), '#fff8e0', 44);
+    this.refreshAll(true);
+    this.saveLocal();
+    this.maybeInterstitial();
   }
 
   private updateMute() {
@@ -622,7 +727,7 @@ export class GameScene extends Phaser.Scene {
 
   private spawnGolden() {
     const fromLeft = Math.random() < 0.5;
-    const top = 230 + HEADER_SHIFT;
+    const top = 300 + HEADER_SHIFT;
     const bottom = BOOST_Y - 110;
     const baseY = Phaser.Math.Between(top, Math.max(top, bottom));
     const x0 = fromLeft ? -90 : W + 90;
@@ -799,6 +904,7 @@ export class GameScene extends Phaser.Scene {
 
   private refreshAll(force: boolean) {
     this.refreshHeader();
+    this.refreshQuest(force);
     this.refreshBoost();
     this.refreshRows(force);
   }
@@ -811,6 +917,7 @@ export class GameScene extends Phaser.Scene {
     this.rateText.setText(r > 0 ? `${fmt(r)} в секунду` : 'Купи ученика, чтобы булки пеклись сами');
     const fl = this.state.frenzyLeft(now);
     this.frenzyText.setVisible(fl > 0);
+    this.rateText.setVisible(fl <= 0);
     if (fl > 0) this.frenzyText.setText(`⚡ Тап ×${FRENZY_MULT} · ${fmtTime(fl)}`);
     if (this.frenzyWasActive && fl <= 0) this.toast('Лихорадка закончилась');
     this.frenzyWasActive = fl > 0;

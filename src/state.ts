@@ -1,3 +1,5 @@
+import type { Quest } from './quests.ts';
+
 // Экономика и сохранения игры. Все цифры баланса собраны здесь, чтобы их было легко крутить.
 
 export interface ProducerDef {
@@ -59,6 +61,9 @@ export interface SaveData {
   taps: number;
   /** сколько золотых булочек поймано */
   golden: number;
+  /** активное задание (проверяется в quests.ts) */
+  quest: Quest | null;
+  questsDone: number;
 }
 
 export function newSave(): SaveData {
@@ -73,6 +78,8 @@ export function newSave(): SaveData {
     muted: false,
     taps: 0,
     golden: 0,
+    quest: null,
+    questsDone: 0,
   };
 }
 
@@ -97,6 +104,8 @@ export function normalizeSave(raw: unknown): SaveData | null {
     muted: !!r.muted,
     taps: Math.max(0, Math.floor(num(r.taps, 0))),
     golden: Math.max(0, Math.floor(num(r.golden, 0))),
+    quest: (r.quest as Quest | undefined) ?? null,
+    questsDone: Math.max(0, Math.floor(num(r.questsDone, 0))),
   };
 }
 

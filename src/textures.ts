@@ -242,5 +242,15 @@ export function createUiTextures(scene: Phaser.Scene, rowH: number) {
   uiTex(scene, 'mode_on', 76, 48, (c) => rr(c, 0, 0, 76, 48, 24, '#ffd36b'));
   uiTex(scene, 'mode_off', 76, 48, (c) => rr(c, 0, 0, 76, 48, 24, '#9b6a45'));
   uiTex(scene, 'bar_bg', 230, 12, (c) => rr(c, 0, 0, 230, 12, 6, '#ecd5b5'));
+  uiTex(scene, 'quest_bg', 620, 70, (c) => {
+    rr(c, 0, 5, 620, 64, 32, 'rgba(94,55,29,0.22)');
+    rr(c, 0, 0, 620, 64, 32, 'rgba(255,248,236,0.95)');
+  });
+  uiTex(scene, 'quest_done', 620, 70, (c) => {
+    rr(c, 0, 5, 620, 64, 32, '#3f8f30');
+    rr(c, 0, 0, 620, 64, 32, '#5fbf4a');
+  });
+  uiTex(scene, 'qbar_bg', 330, 10, (c) => rr(c, 0, 0, 330, 10, 5, '#ecd5b5'));
+  uiTex(scene, 'qbar_fill', 330, 10, (c) => rr(c, 0, 0, 330, 10, 5, '#f0a33c'));
   uiTex(scene, 'bar_fill', 230, 12, (c) => rr(c, 0, 0, 230, 12, 6, '#f0a33c'));
 }
