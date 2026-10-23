@@ -22,10 +22,10 @@ async function loadFonts() {
 
 async function boot() {
   await Promise.all([initYandex(), loadFonts().catch(() => {})]);
-  // язык: из адреса (?lang=en) для проверки, иначе от площадки
-  setLang(langFromUrl() ?? platformLang());
   const raw = await loadData();
   const state = new GameState(normalizeSave(raw) ?? newSave());
+  // язык: из адреса (?lang=en) для проверки, иначе выбранный в настройках, иначе от площадки
+  setLang(langFromUrl() ?? (state.data.lang || platformLang()));
 
   // На вытянутых телефонах увеличиваем высоту поля, чтобы не было пустых полос
   const aspect = window.innerHeight / Math.max(1, window.innerWidth);

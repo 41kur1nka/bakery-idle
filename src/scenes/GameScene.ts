@@ -7,7 +7,7 @@ import {
   FINDS, RARITY, FIND_CHANCE, type FindDef,
 } from '../state';
 import { ensureQuest, questProgress, questText, claimQuest } from '../quests';
-import { t, cap, producerName, levelName, pastryName, findName, rarityName } from '../i18n';
+import { t, cap, producerName, levelName, pastryName, findName, rarityName, setLang, getLang } from '../i18n';
 import { createTextures, createUiTextures, ensureBgTexture, ensurePastryTexture, ensureThumb, TEX_SCALE } from '../textures';
 import { sfx, setAdPaused, setMuted } from '../audio';
 import * as ya from '../yandex';
@@ -112,7 +112,6 @@ export class GameScene extends Phaser.Scene {
   private boostBg!: Phaser.GameObjects.Image;
   private boostText!: Phaser.GameObjects.Text;
   private hintText!: Phaser.GameObjects.Text;
-  private muteText!: Phaser.GameObjects.Text;
   private list!: Phaser.GameObjects.Container;
   private rows: Row[] = [];
   private modeBtns: { mode: BuyMode; g: Phaser.GameObjects.Image; t: Phaser.GameObjects.Text }[] = [];
@@ -176,7 +175,9 @@ export class GameScene extends Phaser.Scene {
     document.fonts?.addEventListener?.('loadingdone', redraw);
     this.time.delayedCall(400, redraw);
     this.time.delayedCall(1500, redraw);
-    this.events.once('shutdown', () => document.fonts?.removeEventListener?.('loadingdone', redraw));
+    const unfont = () => document.fonts?.removeEventListener?.('loadingdone', redraw);
+    this.events.once('shutdown', unfont);
+    this.events.once('destroy', unfont);
 
     // Игра готова к взаимодействию — сообщаем Яндексу
     document.getElementById('loader')?.remove();
@@ -254,17 +255,82 @@ export class GameScene extends Phaser.Scene {
     this.bookDot = this.add.circle(604, 34, 9, 0xe03131).setStrokeStyle(3, 0xffffff).setVisible(false);
     bookBg.on('pointerdown', () => this.showCollection());
 
-    const muteBg = this.add.circle(660, 56, 34, 0xffffff, 0.55).setInteractive({ useHandCursor: true });
-    this.muteText = this.txt(660, 56, '', 34, '#000').setOrigin(0.5);
-    muteBg.on('pointerdown', () => {
-      if (this.modal) return;
+    // настройки: звук и язык
+    const gearBg = this.add.circle(660, 56, 34, 0xffffff, 0.55).setInteractive({ useHandCursor: true });
+    this.txt(660, 56, '⚙️', 34, '#000').setOrigin(0.5);
+    gearBg.on('pointerdown', () => this.showSettings());
+  }
+
+  // ---------------- настройки ----------------
+
+  private showSettings(fade = true) {
+    if (this.modal || this.adPlaying) return;
+    if (fade) sfx.click();
+    const { c, close, shade } = this.openPanel(380, 520);
+    const reopen = () => {
+      c.destroy();
+      this.modal = null;
+      this.showSettings(false);
+    };
+    shade.on('pointerdown', () => {
+      sfx.click();
+      close();
+    });
+    // панель перехватывает нажатия, чтобы они не закрывали окно через затемнение
+    const block = this.add.zone(W / 2, 640, W - 40, 520).setInteractive();
+    c.add(block);
+
+    c.add(this.txt(W / 2, 440, t('settings'), 40, '#5a3215', {}, 560).setOrigin(0.5));
+
+    // звук
+    const muted = this.state.data.muted;
+    c.add(this.txt(70, 540, t('sound'), 30, '#4a2c17', {}, 260).setOrigin(0, 0.5));
+    this.button(c, 520, 543, 240, muted ? t('soundOff') : t('soundOn'), muted ? 0xb9a48c : 0x5fbf4a, muted ? 0x9b866e : 0x3f8f30, () => {
       this.state.data.muted = !this.state.data.muted;
       setMuted(this.state.data.muted);
       sfx.click();
-      this.updateMute();
       this.saveLocal();
+      reopen();
     });
-    this.updateMute();
+
+    // язык
+    c.add(this.txt(70, 630, t('language'), 30, '#4a2c17', {}, 260).setOrigin(0, 0.5));
+    const langs: [string, string][] = [
+      ['ru', 'Русский'],
+      ['en', 'English'],
+    ];
+    langs.forEach(([code, label], i) => {
+      const on = getLang() === code;
+      this.button(c, 213 + i * 294, 718, 274, label, on ? 0x5fbf4a : 0xd8c6b0, on ? 0x3f8f30 : 0xb9a48c, () => {
+        sfx.click();
+        if (on) return;
+        this.state.data.lang = code;
+        setLang(code);
+        this.saveLocal();
+        close();
+        this.rebuild();
+      });
+    });
+
+    this.button(c, W / 2, 840, 360, t('close'), 0x8a5cd6, 0x6640a8, () => {
+      sfx.click();
+      close();
+    });
+    if (fade) {
+      c.setAlpha(0);
+      this.tweens.add({ targets: c, alpha: 1, duration: 200 });
+    }
+  }
+
+  /** Пересоздать сцену (после смены языка все надписи строятся заново). */
+  private rebuild() {
+    this.saveLocal();
+    const game = this.game;
+    const state = this.state;
+    window.setTimeout(() => {
+      game.scene.remove('game');
+      game.scene.add('game', GameScene, true, { state });
+    }, 0);
   }
 
   // ---------------- уровни пекарни ----------------
@@ -668,9 +734,6 @@ export class GameScene extends Phaser.Scene {
     this.maybeInterstitial();
   }
 
-  private updateMute() {
-    this.muteText.setText(this.state.data.muted ? '🔇' : '🔊');
-  }
 
   private buildBun() {
     this.add.image(W / 2, BUN_Y, 'glow').setScale(1.4).setAlpha(0.8);
@@ -1223,8 +1286,13 @@ export class GameScene extends Phaser.Scene {
       if (off.amount >= 1 && !this.modal && !this.adPlaying) this.showOfflinePopup(off.seconds, off.amount);
       else if (!this.modal && !this.adPlaying) ya.gameplayStart();
     };
-    document.addEventListener('visibilitychange', () => (document.hidden ? pause() : resume()));
+    const onVisibility = () => (document.hidden ? pause() : resume());
+    document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pagehide', pause);
+    this.events.once('destroy', () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', pause);
+    });
     ya.onPlatformPause(
       () => {
         this.platformPaused = true;

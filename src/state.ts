@@ -118,6 +118,8 @@ export interface SaveData {
   lastTime: number;
   boostUntil: number;
   muted: boolean;
+  /** язык, выбранный в настройках: 'ru' | 'en'; пусто — как у площадки */
+  lang: string;
   taps: number;
   /** сколько золотых булочек поймано */
   golden: number;
@@ -142,6 +144,7 @@ export function newSave(): SaveData {
     lastTime: Date.now(),
     boostUntil: 0,
     muted: false,
+    lang: '',
     taps: 0,
     golden: 0,
     level: 1,
@@ -171,6 +174,7 @@ export function normalizeSave(raw: unknown): SaveData | null {
     lastTime: num(r.lastTime, base.lastTime),
     boostUntil: num(r.boostUntil, 0),
     muted: !!r.muted,
+    lang: r.lang === 'ru' || r.lang === 'en' ? r.lang : '',
     taps: Math.max(0, Math.floor(num(r.taps, 0))),
     golden: Math.max(0, Math.floor(num(r.golden, 0))),
     finds: Array.isArray(r.finds)

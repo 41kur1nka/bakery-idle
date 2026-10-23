@@ -63,7 +63,12 @@ export function onPlatformPause(pause: () => void, resume: () => void) {
   pauseHandlers = { pause, resume };
 }
 
+let readySent = false;
+
+/** Сообщить площадке, что игра готова. Вызывается один раз, даже если сцена пересоздаётся. */
 export function gameReady() {
+  if (readySent) return;
+  readySent = true;
   ysdk?.features?.LoadingAPI?.ready?.();
 }
 

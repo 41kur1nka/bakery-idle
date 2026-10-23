@@ -72,6 +72,11 @@ async def main():
                     await pg.evaluate("(t)=>{%s.toast(t)}"%S, t); await pg.wait_for_timeout(120)
                     problems += await pg.evaluate(CHECK, L+'/тост')
                     await pg.wait_for_timeout(300)
+                # настройки (звук включён и выключен)
+                for m in (False, True):
+                    await pg.evaluate("(m)=>{const s=%s; s.state.data.muted=m; s.showSettings()}"%S, m); await pg.wait_for_timeout(250)
+                    problems += await pg.evaluate(CHECK, L+'/окно настроек')
+                    await pg.evaluate("()=>{const s=%s; if(s.modal){s.modal.destroy(); s.modal=null}}"%S)
                 # находка и коллекция
                 await pg.evaluate("()=>{%s.catchGolden(360,400,'find')}"%S); await pg.wait_for_timeout(200)
                 problems += await pg.evaluate(CHECK, L+'/окно находки')
