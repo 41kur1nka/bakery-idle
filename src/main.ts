@@ -5,7 +5,7 @@ import '@fontsource/rubik/cyrillic-700.css';
 import Phaser from 'phaser';
 import { GameScene, W, RES, setDesignHeight, setRenderScale } from './scenes/GameScene';
 import { GameState, newSave, normalizeSave } from './state';
-import { initYandex, loadData, lang as platformLang } from './yandex';
+import { initPlatform, loadData, lang as platformLang } from './platform';
 import { setLang, langFromUrl } from './i18n';
 
 // Запрет контекстного меню и выделения — требование площадок
@@ -21,7 +21,7 @@ async function loadFonts() {
 }
 
 async function boot() {
-  await Promise.all([initYandex(), loadFonts().catch(() => {})]);
+  await Promise.all([initPlatform(), loadFonts().catch(() => {})]);
   const raw = await loadData();
   const state = new GameState(normalizeSave(raw) ?? newSave());
   // язык: из адреса (?lang=en) для проверки, иначе выбранный в настройках, иначе от площадки

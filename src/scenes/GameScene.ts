@@ -10,7 +10,7 @@ import { ensureQuest, questProgress, questText, claimQuest } from '../quests';
 import { t, cap, producerName, levelName, pastryName, findName, rarityName, setLang, getLang } from '../i18n';
 import { createTextures, createUiTextures, ensureBgTexture, ensurePastryTexture, ensureThumb, TEX_SCALE } from '../textures';
 import { sfx, setAdPaused, setMuted } from '../audio';
-import * as ya from '../yandex';
+import * as ya from '../platform';
 
 // Все координаты — в «дизайн-пикселях» 720×1280. Реальный холст в RES раз больше
 // (камера с зумом), чтобы текст и фигуры были чёткими на телефонах.
@@ -179,7 +179,7 @@ export class GameScene extends Phaser.Scene {
     this.events.once('shutdown', unfont);
     this.events.once('destroy', unfont);
 
-    // Игра готова к взаимодействию — сообщаем Яндексу
+    // Игра готова к взаимодействию — сообщаем площадке
     document.getElementById('loader')?.remove();
     ya.gameReady();
 
@@ -1069,12 +1069,16 @@ export class GameScene extends Phaser.Scene {
     if (this.state.boostLeft(Date.now()) > 0) return;
     sfx.click();
     this.lastAdAt = Date.now();
-    ya.showRewarded(this.adHooks, () => {
-      this.state.data.boostUntil = Date.now() + BOOST_SECONDS * 1000;
-      this.toast(t('boostToast'));
-      this.refreshAll(true);
-      this.saveLocal();
-    });
+    ya.showRewarded(
+      this.adHooks,
+      () => {
+        this.state.data.boostUntil = Date.now() + BOOST_SECONDS * 1000;
+        this.toast(t('boostToast'));
+        this.refreshAll(true);
+        this.saveLocal();
+      },
+      () => this.toast(t('adUnavailable')),
+    );
   }
 
   // ---------------- офлайн-доход ----------------
@@ -1149,6 +1153,7 @@ export class GameScene extends Phaser.Scene {
       ya.showRewarded(
         { onStart: () => this.adHooks.onStart(), onEnd: () => this.adHooks.onEnd() },
         () => close(o.adMult),
+        () => this.toast(t('adUnavailable')),
       );
     });
     mkBtn(825, t('claim'), 0x5fbf4a, 0x3f8f30, () => {
