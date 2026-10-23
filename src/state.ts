@@ -4,29 +4,26 @@ import type { Quest } from './quests.ts';
 
 export interface ProducerDef {
   id: string;
-  name: string;
   icon: string;
   baseCost: number;
   baseRate: number; // булочек в секунду за одну штуку
 }
 
 export const PRODUCERS: ProducerDef[] = [
-  { id: 'apprentice', name: 'Ученик пекаря', icon: '🧒', baseCost: 15, baseRate: 0.1 },
-  { id: 'oven', name: 'Дровяная печь', icon: '🔥', baseCost: 100, baseRate: 1 },
-  { id: 'baker', name: 'Пекарь', icon: '👨‍🍳', baseCost: 1_100, baseRate: 8 },
-  { id: 'kiosk', name: 'Хлебный ларёк', icon: '🏪', baseCost: 12_000, baseRate: 47 },
-  { id: 'cafe', name: 'Кофейня', icon: '☕', baseCost: 130_000, baseRate: 260 },
-  { id: 'bakery', name: 'Пекарня', icon: '🥐', baseCost: 1_400_000, baseRate: 1_400 },
-  { id: 'factory', name: 'Хлебозавод', icon: '🏭', baseCost: 20_000_000, baseRate: 7_800 },
-  { id: 'chain', name: 'Сеть пекарен', icon: '🏙️', baseCost: 330_000_000, baseRate: 44_000 },
-  { id: 'export', name: 'Экспорт булок', icon: '🚢', baseCost: 5_100_000_000, baseRate: 260_000 },
-  { id: 'space', name: 'Космопекарня', icon: '🚀', baseCost: 75_000_000_000, baseRate: 1_600_000 },
+  { id: 'apprentice', icon: '🧒', baseCost: 15, baseRate: 0.1 },
+  { id: 'oven', icon: '🔥', baseCost: 100, baseRate: 1 },
+  { id: 'baker', icon: '👨‍🍳', baseCost: 1_100, baseRate: 8 },
+  { id: 'kiosk', icon: '🏪', baseCost: 12_000, baseRate: 47 },
+  { id: 'cafe', icon: '☕', baseCost: 130_000, baseRate: 260 },
+  { id: 'bakery', icon: '🥐', baseCost: 1_400_000, baseRate: 1_400 },
+  { id: 'factory', icon: '🏭', baseCost: 20_000_000, baseRate: 7_800 },
+  { id: 'chain', icon: '🏙️', baseCost: 330_000_000, baseRate: 44_000 },
+  { id: 'export', icon: '🚢', baseCost: 5_100_000_000, baseRate: 260_000 },
+  { id: 'space', icon: '🚀', baseCost: 75_000_000_000, baseRate: 1_600_000 },
 ];
 
 // Уровни пекарни: растут от всех булок, испечённых за всё время
 export interface LevelDef {
-  name: string;
-  pastry: string;
   /** ключ текстуры главной выпечки */
   key: string;
   /** сколько всего булок нужно испечь */
@@ -34,16 +31,16 @@ export interface LevelDef {
 }
 
 export const LEVELS: LevelDef[] = [
-  { name: 'Домашняя кухня', pastry: 'Булочка', key: 'bun', need: 0 },
-  { name: 'Хлебная лавка', pastry: 'Батон', key: 'p_baton', need: 2_000 },
-  { name: 'Пекарня у дома', pastry: 'Крендель', key: 'p_pretzel', need: 25_000 },
-  { name: 'Французская пекарня', pastry: 'Круассан', key: 'p_croissant', need: 300_000 },
-  { name: 'Пончиковая', pastry: 'Пончик', key: 'p_donut', need: 4_000_000 },
-  { name: 'Кондитерская', pastry: 'Капкейк', key: 'p_cupcake', need: 60_000_000 },
-  { name: 'Семейная пекарня', pastry: 'Пирог', key: 'p_pie', need: 1_000_000_000 },
-  { name: 'Кондитерский дом', pastry: 'Торт', key: 'p_cake', need: 20_000_000_000 },
-  { name: 'Свадебный салон', pastry: 'Свадебный торт', key: 'p_wedding', need: 500_000_000_000 },
-  { name: 'Королевская пекарня', pastry: 'Королевский торт', key: 'p_royal', need: 15_000_000_000_000 },
+  { key: 'bun', need: 0 },
+  { key: 'p_baton', need: 2_000 },
+  { key: 'p_pretzel', need: 25_000 },
+  { key: 'p_croissant', need: 300_000 },
+  { key: 'p_donut', need: 4_000_000 },
+  { key: 'p_cupcake', need: 60_000_000 },
+  { key: 'p_pie', need: 1_000_000_000 },
+  { key: 'p_cake', need: 20_000_000_000 },
+  { key: 'p_wedding', need: 500_000_000_000 },
+  { key: 'p_royal', need: 15_000_000_000_000 },
 ];
 
 /** Каждый уровень пекарни навсегда добавляет столько к доходу. */
@@ -56,7 +53,6 @@ export type Rarity = 'common' | 'rare' | 'legend';
 
 export interface FindDef {
   id: string;
-  name: string;
   icon: string;
   rarity: Rarity;
   /** доля к доходу: 0.02 = +2% */
@@ -64,24 +60,24 @@ export interface FindDef {
 }
 
 export const FINDS: FindDef[] = [
-  { id: 'cookie', name: 'Овсяное печенье', icon: '🍪', rarity: 'common', bonus: 0.02 },
-  { id: 'pancakes', name: 'Блинчики', icon: '🥞', rarity: 'common', bonus: 0.02 },
-  { id: 'waffle', name: 'Вафли', icon: '🧇', rarity: 'common', bonus: 0.02 },
-  { id: 'toast', name: 'Тостовый хлеб', icon: '🍞', rarity: 'common', bonus: 0.02 },
-  { id: 'baguette', name: 'Багет', icon: '🥖', rarity: 'common', bonus: 0.02 },
-  { id: 'fortune', name: 'Печенье с предсказанием', icon: '🥠', rarity: 'common', bonus: 0.02 },
-  { id: 'bagel', name: 'Бейгл', icon: '🥯', rarity: 'rare', bonus: 0.04 },
-  { id: 'cheesecake', name: 'Чизкейк', icon: '🍰', rarity: 'rare', bonus: 0.04 },
-  { id: 'creme', name: 'Крем-брюле', icon: '🍮', rarity: 'rare', bonus: 0.04 },
-  { id: 'mooncake', name: 'Лунный пряник', icon: '🥮', rarity: 'rare', bonus: 0.04 },
-  { id: 'birthday', name: 'Праздничный торт', icon: '🎂', rarity: 'legend', bonus: 0.08 },
-  { id: 'honey', name: 'Медовик', icon: '🍯', rarity: 'legend', bonus: 0.08 },
+  { id: 'cookie', icon: '🍪', rarity: 'common', bonus: 0.02 },
+  { id: 'pancakes', icon: '🥞', rarity: 'common', bonus: 0.02 },
+  { id: 'waffle', icon: '🧇', rarity: 'common', bonus: 0.02 },
+  { id: 'toast', icon: '🍞', rarity: 'common', bonus: 0.02 },
+  { id: 'baguette', icon: '🥖', rarity: 'common', bonus: 0.02 },
+  { id: 'fortune', icon: '🥠', rarity: 'common', bonus: 0.02 },
+  { id: 'bagel', icon: '🥯', rarity: 'rare', bonus: 0.04 },
+  { id: 'cheesecake', icon: '🍰', rarity: 'rare', bonus: 0.04 },
+  { id: 'creme', icon: '🍮', rarity: 'rare', bonus: 0.04 },
+  { id: 'mooncake', icon: '🥮', rarity: 'rare', bonus: 0.04 },
+  { id: 'birthday', icon: '🎂', rarity: 'legend', bonus: 0.08 },
+  { id: 'honey', icon: '🍯', rarity: 'legend', bonus: 0.08 },
 ];
 
-export const RARITY: Record<Rarity, { name: string; weight: number; color: string }> = {
-  common: { name: 'обычная', weight: 60, color: '#4f8fd6' },
-  rare: { name: 'редкая', weight: 30, color: '#9b59d0' },
-  legend: { name: 'легендарная', weight: 10, color: '#e09a00' },
+export const RARITY: Record<Rarity, { weight: number; color: string }> = {
+  common: { weight: 60, color: '#4f8fd6' },
+  rare: { weight: 30, color: '#9b59d0' },
+  legend: { weight: 10, color: '#e09a00' },
 };
 
 /** Шанс, что золотая булочка принесёт находку (пока коллекция не собрана). */

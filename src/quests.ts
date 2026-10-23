@@ -1,5 +1,8 @@
 // Задания: всегда одно активное. Первые задания — обучение, дальше подстраиваются под прогресс.
 import { GameState, PRODUCERS, type SaveData } from './state.ts';
+import { t, plural, producerName } from './i18n.ts';
+
+export { plural };
 
 export type QuestType = 'taps' | 'buy' | 'earn' | 'tapLevel' | 'golden' | 'rate';
 
@@ -121,32 +124,28 @@ export function questProgress(q: Quest, st: GameState): { cur: number; target: n
   return { cur: Math.min(cur, q.target), target: q.target, done: cur >= q.target };
 }
 
-/** Русское множественное число: plural(5, ['тап', 'тапа', 'тапов']) → «тапов» */
-export function plural(n: number, forms: [string, string, string]): string {
-  const a = Math.abs(Math.floor(n)) % 100;
-  const b = a % 10;
-  if (a > 10 && a < 20) return forms[2];
-  if (b === 1) return forms[0];
-  if (b >= 2 && b <= 4) return forms[1];
-  return forms[2];
-}
 
 export function questText(q: Quest, fmt: (n: number) => string): string {
   switch (q.type) {
     case 'taps':
-      return `Сделай ${q.target} ${plural(q.target, ['тап', 'тапа', 'тапов'])} по булке`;
+      return t('qTaps', { n: q.target, taps: plural(q.target, ['тап', 'тапа', 'тапов'], ['time', 'times']) });
     case 'buy': {
-      const p = PRODUCERS.find((x) => x.id === q.pid);
-      return q.target === 1 ? `Купи: ${p?.name ?? '?'}` : `${p?.name ?? '?'}: собери ${q.target} шт.`;
+      const name = q.pid ? producerName(q.pid) : '?';
+      return q.target === 1 ? t('qBuy1', { name }) : t('qBuyN', { name, n: q.target });
     }
     case 'earn':
-      return `Напеки ${fmt(q.target)} булок`;
+      return t('qEarn', { n: fmt(q.target) });
     case 'tapLevel':
-      return `Прокачай «Сильные руки» до ур. ${q.target}`;
+      return t('qTapLevel', { n: q.target });
     case 'golden':
-      return q.target === 1 ? 'Поймай золотую булочку' : `Поймай ${q.target} золотые булочки`;
+      return q.target === 1
+        ? t('qGolden1')
+        : t('qGoldenN', {
+            n: q.target,
+            buns: plural(q.target, ['золотую булочку', 'золотые булочки', 'золотых булочек'], ['golden bun', 'golden buns']),
+          });
     case 'rate':
-      return `Доведи доход до ${fmt(q.target)} в сек`;
+      return t('qRate', { n: fmt(q.target) });
   }
 }
 

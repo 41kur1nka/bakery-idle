@@ -7,6 +7,7 @@ import {
   FINDS, RARITY, FIND_CHANCE, type FindDef,
 } from '../state';
 import { ensureQuest, questProgress, questText, claimQuest } from '../quests';
+import { t, cap, producerName, levelName, pastryName, findName, rarityName } from '../i18n';
 import { createTextures, createUiTextures, ensureBgTexture, ensurePastryTexture, ensureThumb, TEX_SCALE } from '../textures';
 import { sfx, setAdPaused, setMuted } from '../audio';
 import * as ya from '../yandex';
@@ -242,7 +243,7 @@ export class GameScene extends Phaser.Scene {
     this.add.circle(60, 56, 34, 0xffffff, 0.55);
     const ring = this.add.graphics();
     const num = this.txt(60, 54, '', 30, '#5a3215').setOrigin(0.5);
-    this.txt(60, 103, 'уровень', 15, '#7a4a25').setOrigin(0.5);
+    this.txt(60, 103, t('level'), 15, '#7a4a25', {}, 96).setOrigin(0.5);
     const badgeZone = this.add.zone(60, 62, 90, 100).setInteractive({ useHandCursor: true });
     badgeZone.on('pointerdown', () => this.showLevelInfo());
     this.badge = { ring, num, key: '' };
@@ -298,8 +299,8 @@ export class GameScene extends Phaser.Scene {
     ensurePastryTexture(this, def.key);
     sfx.milestone();
     this.showRewardPopup({
-      title: `Уровень ${lvl}: ${def.name}!`,
-      sub: `Теперь вы печёте: ${def.pastry.toLowerCase()}\nДоход +${Math.round(LEVEL_BONUS * 100)}% навсегда. Подарок:`,
+      title: t('levelUpTitle', { n: lvl, name: levelName(def.key) }),
+      sub: t('levelUpSub', { pastry: pastryName(def.key).toLowerCase(), bonus: Math.round(LEVEL_BONUS * 100) }),
       amount: this.state.levelGift(Date.now()),
       icon: def.key,
       iconScale: 0.27,
@@ -337,7 +338,7 @@ export class GameScene extends Phaser.Scene {
             onComplete: () => sp.destroy(),
           });
         }
-        this.toast(`${def.pastry}!`);
+        this.toast(t('pastryToast', { pastry: pastryName(def.key) }));
       },
     });
     // плавная смена фона
@@ -362,19 +363,22 @@ export class GameScene extends Phaser.Scene {
     const lvl = this.state.data.level;
     const def = LEVELS[lvl - 1];
     const pr = this.state.levelProgress();
-    const lines = [`Сейчас печёте: ${def.pastry.toLowerCase()}`, `Бонус к доходу: +${Math.round(LEVEL_BONUS * 100 * (lvl - 1))}%`];
+    const lines = [
+      t('levelInfoNow', { pastry: pastryName(def.key).toLowerCase() }),
+      t('levelInfoBonus', { bonus: Math.round(LEVEL_BONUS * 100 * (lvl - 1)) }),
+    ];
     let icon = def.key;
     let silhouette = false;
     if (!pr.max && lvl < LEVELS.length) {
       const next = LEVELS[lvl];
-      lines.push('', `Следующий уровень: ${next.name}`, `Осталось испечь: ${fmt(pr.left)}`);
+      lines.push('', t('levelInfoNext', { name: levelName(next.key) }), t('levelInfoLeft', { n: fmt(pr.left) }));
       icon = next.key;
       silhouette = true;
     } else {
-      lines.push('', 'Это самый высокий уровень!');
+      lines.push('', t('levelInfoMax'));
     }
     ensurePastryTexture(this, icon);
-    this.showInfoPopup(`Уровень ${lvl} · ${def.name}`, lines, icon, silhouette, pr.max ? 1 : pr.p);
+    this.showInfoPopup(t('levelInfoTitle', { n: lvl, name: levelName(def.key) }), lines, icon, silhouette, pr.max ? 1 : pr.p);
   }
 
   /** Окно с информацией и одной кнопкой «Понятно». */
@@ -388,7 +392,7 @@ export class GameScene extends Phaser.Scene {
     const g = this.add.graphics();
     g.fillStyle(0x5e371d, 1).fillRoundedRect(60, 302, 600, 640, 36);
     g.fillStyle(0xfff6e8, 1).fillRoundedRect(60, 292, 600, 640, 36);
-    const t = this.txt(W / 2, 350, title, 32, '#5a3215', {}, 540).setOrigin(0.5);
+    const titleT = this.txt(W / 2, 350, title, 32, '#5a3215', {}, 540).setOrigin(0.5);
     const img = this.add.image(W / 2, 480, icon).setScale(0.36);
     if (silhouette) img.setTint(0x5a3215).setAlpha(0.35);
     const q = silhouette ? this.txt(W / 2, 480, '?', 90, '#fff6e8', { stroke: '#5a3215', strokeThickness: 10 }).setOrigin(0.5) : null;
@@ -399,7 +403,7 @@ export class GameScene extends Phaser.Scene {
     const btnG = this.add.graphics();
     btnG.fillStyle(0x3f8f30, 1).fillRoundedRect(180, 862, 360, 62, 31);
     btnG.fillStyle(0x5fbf4a, 1).fillRoundedRect(180, 856, 360, 62, 31);
-    const btnT = this.txt(W / 2, 886, 'Понятно', 28, '#fff').setOrigin(0.5);
+    const btnT = this.txt(W / 2, 886, t('ok'), 28, '#fff', {}, 320).setOrigin(0.5);
     const zone = this.add.zone(W / 2, 888, 360, 70).setInteractive({ useHandCursor: true });
     const close = () => {
       sfx.click();
@@ -410,7 +414,7 @@ export class GameScene extends Phaser.Scene {
     };
     zone.on('pointerdown', close);
     shade.on('pointerdown', close);
-    c.add([shade, g, t, img, ...(q ? [q] : []), bar, body, btnG, btnT, zone]);
+    c.add([shade, g, titleT, img, ...(q ? [q] : []), bar, body, btnG, btnT, zone]);
     c.setAlpha(0);
     this.tweens.add({ targets: c, alpha: 1, duration: 200 });
   }
@@ -455,19 +459,19 @@ export class GameScene extends Phaser.Scene {
     const r = RARITY[f.rarity];
     const total = FINDS.reduce((a, x) => a + (this.state.data.finds.includes(x.id) ? x.bonus : 0), 0);
     c.add([
-      this.txt(W / 2, 360, 'Новая находка!', 40, '#5a3215', {}, 600).setOrigin(0.5),
-      this.txt(W / 2, 410, `${r.name[0].toUpperCase()}${r.name.slice(1)} выпечка`, 24, r.color, {}, 600).setOrigin(0.5),
+      this.txt(W / 2, 360, t('newFind'), 40, '#5a3215', {}, 600).setOrigin(0.5),
+      this.txt(W / 2, 410, cap(t('findRarity', { rarity: rarityName(f.rarity) })), 24, r.color, {}, 600).setOrigin(0.5),
       this.txt(W / 2, 520, f.icon, 120, '#000').setOrigin(0.5),
-      this.txt(W / 2, 630, f.name, 34, '#4a2c17', {}, 600).setOrigin(0.5),
-      this.txt(W / 2, 680, `+${Math.round(f.bonus * 100)}% к доходу навсегда`, 26, '#2f9e44', {}, 600).setOrigin(0.5),
-      this.txt(W / 2, 722, `Коллекция: ${this.state.data.finds.length}/${FINDS.length} · всего +${Math.round(total * 100)}%`, 22, '#8a5d3b', { fontStyle: '500' }, 600).setOrigin(0.5),
+      this.txt(W / 2, 630, findName(f.id), 34, '#4a2c17', {}, 600).setOrigin(0.5),
+      this.txt(W / 2, 680, t('incomeForever', { n: Math.round(f.bonus * 100) }), 26, '#2f9e44', {}, 600).setOrigin(0.5),
+      this.txt(W / 2, 722, t('collectionProgress', { a: this.state.data.finds.length, b: FINDS.length, c: Math.round(total * 100) }), 22, '#8a5d3b', { fontStyle: '500' }, 600).setOrigin(0.5),
     ]);
-    this.button(c, W / 2, 800, 440, 'Открыть коллекцию', 0x8a5cd6, 0x6640a8, () => {
+    this.button(c, W / 2, 800, 440, t('openCollection'), 0x8a5cd6, 0x6640a8, () => {
       sfx.click();
       close();
       this.showCollection();
     });
-    this.button(c, W / 2, 875, 440, 'Отлично!', 0x5fbf4a, 0x3f8f30, () => {
+    this.button(c, W / 2, 875, 440, t('great'), 0x5fbf4a, 0x3f8f30, () => {
       sfx.click();
       close();
     });
@@ -483,7 +487,7 @@ export class GameScene extends Phaser.Scene {
     const { c, close } = this.openPanel(70, 1140);
     const k = 1 / TEX_SCALE;
 
-    c.add(this.txt(W / 2, 128, 'Коллекция', 40, '#5a3215').setOrigin(0.5));
+    c.add(this.txt(W / 2, 128, t('collection'), 40, '#5a3215', {}, 520).setOrigin(0.5));
     const x = this.txt(655, 112, '✕', 34, '#8a5d3b').setOrigin(0.5);
     const xz = this.add.zone(655, 112, 80, 80).setInteractive({ useHandCursor: true });
     xz.on('pointerdown', () => {
@@ -493,7 +497,7 @@ export class GameScene extends Phaser.Scene {
     c.add([x, xz]);
 
     // строка с описанием выбранной карточки
-    const detail = this.txt(W / 2, 1058, 'Нажми на карточку, чтобы узнать подробнее', 22, '#8a5d3b', { fontStyle: '500', align: 'center' }, 640).setOrigin(0.5);
+    const detail = this.txt(W / 2, 1058, t('tapCard'), 22, '#8a5d3b', { fontStyle: '500', align: 'center' }, 640).setOrigin(0.5);
     c.add(detail);
     const pick = (text: string) => {
       sfx.click();
@@ -502,8 +506,8 @@ export class GameScene extends Phaser.Scene {
 
     // --- выпечка пекарни ---
     const lvl = d.level;
-    c.add(this.txt(46, 192, `Выпечка пекарни · ${lvl}/${LEVELS.length}`, 26, '#5a3215', {}, 420).setOrigin(0, 0.5));
-    c.add(this.txt(674, 192, `+${Math.round(LEVEL_BONUS * 100 * (lvl - 1))}% к доходу`, 22, '#2f9e44', {}, 220).setOrigin(1, 0.5));
+    c.add(this.txt(46, 192, t('bakeryPastry', { a: lvl, b: LEVELS.length }), 26, '#5a3215', {}, 420).setOrigin(0, 0.5));
+    c.add(this.txt(674, 192, t('toIncome', { n: Math.round(LEVEL_BONUS * 100 * (lvl - 1)) }), 22, '#2f9e44', {}, 220).setOrigin(1, 0.5));
     LEVELS.forEach((L, i) => {
       const cx = 36 + 60 + (i % 5) * 132;
       const cy = 286 + Math.floor(i / 5) * 146;
@@ -516,11 +520,15 @@ export class GameScene extends Phaser.Scene {
         items.push(this.txt(cx, cy - 20, '?', 44, '#fff6e8', { stroke: '#8a5d3b', strokeThickness: 6 }).setOrigin(0.5));
       }
       items.push(
-        this.txt(cx, cy + 44, open ? L.pastry : `Ур. ${i + 1}`, 16, open ? '#4a2c17' : '#9b7b5e', { align: 'center', wordWrap: { width: 104 }, lineSpacing: -3 }, 108).setOrigin(0.5),
+        this.txt(cx, cy + 44, open ? pastryName(L.key) : t('lvlShort', { n: i + 1 }), 16, open ? '#4a2c17' : '#9b7b5e', { align: 'center', wordWrap: { width: 104 }, lineSpacing: -3 }, 108).setOrigin(0.5),
       );
       const z = this.add.zone(cx, cy, 120, 132).setInteractive({ useHandCursor: true });
       z.on('pointerdown', () =>
-        pick(open ? `${L.pastry} — уровень ${i + 1}, «${L.name}»` : `Откроется на уровне ${i + 1}: испеки всего ${fmt(L.need)}`),
+        pick(
+          open
+            ? t('pastryCard', { pastry: pastryName(L.key), n: i + 1, name: levelName(L.key) })
+            : t('pastryLocked', { n: i + 1, need: fmt(L.need) }),
+        ),
       );
       items.push(z);
       c.add(items);
@@ -529,8 +537,8 @@ export class GameScene extends Phaser.Scene {
     // --- редкие находки ---
     const have = FINDS.filter((f) => d.finds.includes(f.id));
     const bonus = have.reduce((a, f) => a + f.bonus, 0);
-    c.add(this.txt(46, 512, `Редкие находки · ${have.length}/${FINDS.length}`, 26, '#5a3215', {}, 420).setOrigin(0, 0.5));
-    c.add(this.txt(674, 512, `+${Math.round(bonus * 100)}% к доходу`, 22, '#2f9e44', {}, 220).setOrigin(1, 0.5));
+    c.add(this.txt(46, 512, t('rareFinds', { a: have.length, b: FINDS.length }), 26, '#5a3215', {}, 420).setOrigin(0, 0.5));
+    c.add(this.txt(674, 512, t('toIncome', { n: Math.round(bonus * 100) }), 22, '#2f9e44', {}, 220).setOrigin(1, 0.5));
     FINDS.forEach((f, i) => {
       const cx = 39 + 75 + (i % 4) * 164;
       const cy = 615 + Math.floor(i / 4) * 160;
@@ -542,25 +550,25 @@ export class GameScene extends Phaser.Scene {
         items.push(this.txt(cx, cy - 18, f.icon, 60, '#000').setOrigin(0.5));
         // длинные названия переносятся на вторую строку
         items.push(
-          this.txt(cx, cy + 46, f.name, 16, '#4a2c17', { align: 'center', wordWrap: { width: 132 }, lineSpacing: -2 }, 134).setOrigin(0.5),
+          this.txt(cx, cy + 46, findName(f.id), 16, '#4a2c17', { align: 'center', wordWrap: { width: 132 }, lineSpacing: -2 }, 134).setOrigin(0.5),
         );
       } else {
         items.push(this.txt(cx, cy - 16, '?', 56, '#fff6e8', { stroke: r.color, strokeThickness: 6 }).setOrigin(0.5));
-        items.push(this.txt(cx, cy + 46, r.name, 16, r.color, {}, 134).setOrigin(0.5));
+        items.push(this.txt(cx, cy + 46, rarityName(f.rarity), 16, r.color, {}, 134).setOrigin(0.5));
       }
       const z = this.add.zone(cx, cy, 150, 150).setInteractive({ useHandCursor: true });
       z.on('pointerdown', () =>
         pick(
           open
-            ? `${f.name} · ${r.name} · +${Math.round(f.bonus * 100)}% к доходу`
-            : `Ещё не найдено (${r.name}). Ищи в золотых булочках!`,
+            ? t('findCard', { name: findName(f.id), rarity: rarityName(f.rarity), n: Math.round(f.bonus * 100) })
+            : t('findLocked', { rarity: rarityName(f.rarity) }),
         ),
       );
       items.push(z);
       c.add(items);
     });
 
-    this.button(c, W / 2, 1140, 360, 'Закрыть', 0x5fbf4a, 0x3f8f30, () => {
+    this.button(c, W / 2, 1140, 360, t('close'), 0x5fbf4a, 0x3f8f30, () => {
       sfx.click();
       close();
     });
@@ -602,9 +610,8 @@ export class GameScene extends Phaser.Scene {
     const u = this.quest;
     if (pr.done) {
       u.bg.setTexture('quest_done');
-      u.title.setText('Задание выполнено!').setColor('#ffffff').setY(-13);
-      u.right.setText(`Забрать
-+${fmt(q.reward)}`).setColor('#ffffff');
+      u.title.setText(t('questDone')).setColor('#ffffff').setY(-13);
+      u.right.setText(t('questClaim', { n: fmt(q.reward) })).setColor('#ffffff');
       u.barBg.setVisible(false);
       u.barFill.setVisible(false);
       if (!u.doneShown) {
@@ -636,7 +643,7 @@ export class GameScene extends Phaser.Scene {
     if (!questProgress(q, this.state).done) {
       sfx.click();
       this.tweens.add({ targets: this.quest.c, x: { from: W / 2 + 8, to: W / 2 }, duration: 220, ease: 'Bounce.out' });
-      if (q.type === 'buy' || q.type === 'tapLevel') this.toast('Загляни в магазин 👇');
+      if (q.type === 'buy' || q.type === 'tapLevel') this.toast(t('toShop'));
       return;
     }
     const reward = claimQuest(this.state);
@@ -705,14 +712,14 @@ export class GameScene extends Phaser.Scene {
     this.boost.add([this.boostBg, this.boostText, zone]);
     this.tweens.add({ targets: this.boost, scale: { from: 1, to: 1.05 }, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
 
-    this.hintText = this.txt(W / 2, BOOST_Y, 'Тапай по булочке! 👆', 32, '#7a4a25', {}, 600).setOrigin(0.5);
+    this.hintText = this.txt(W / 2, BOOST_Y, t('tapHint'), 32, '#7a4a25', {}, 600).setOrigin(0.5);
     this.tweens.add({ targets: this.hintText, alpha: { from: 1, to: 0.45 }, duration: 800, yoyo: true, repeat: -1 });
   }
 
   private drawBoost(active: boolean, left: number) {
     this.boostBg.setTexture(active ? 'boost_on' : 'boost_off');
     this.boostText.setY(-2);
-    this.boostText.setText(active ? `🔥 Доход ×2 · ${fmtTime(left)}` : `▶  Доход ×2 на ${BOOST_SECONDS / 60} мин`);
+    this.boostText.setText(active ? t('boostActive', { t: fmtTime(left) }) : t('boostIdle', { m: BOOST_SECONDS / 60 }));
   }
 
   private buildPanel() {
@@ -727,7 +734,7 @@ export class GameScene extends Phaser.Scene {
     head.fillStyle(0x6b3f22, 1).fillRoundedRect(0, PANEL_TOP, W, hh, { tl: 36, tr: 36, bl: 0, br: 0 });
     head.fillStyle(0x84522e, 1).fillRoundedRect(0, PANEL_TOP + 6, W, hh - 6, { tl: 36, tr: 36, bl: 0, br: 0 });
 
-    this.txt(36, PANEL_TOP + 47, 'Магазин', 34, '#fff2dc').setOrigin(0, 0.5).setDepth(3);
+    this.txt(36, PANEL_TOP + 47, t('shop'), 34, '#fff2dc', {}, 380).setOrigin(0, 0.5).setDepth(3);
 
     const modes: BuyMode[] = [1, 10, 'max'];
     modes.forEach((mode, i) => {
@@ -938,11 +945,11 @@ export class GameScene extends Phaser.Scene {
     const crossed = milestoneRange(before).next;
     if (crossed !== null && after >= crossed) {
       sfx.milestone();
-      this.toast(`${def.icon} ${def.name}: доход ×2!`);
+      this.toast(t('milestoneToast', { icon: def.icon, name: producerName(def.id) }));
       this.maybeInterstitial();
     } else if (before === 0) {
       sfx.milestone();
-      this.toast(`${def.icon} ${def.name} в деле!`);
+      this.toast(t('unlockedToast', { icon: def.icon, name: producerName(def.id) }));
       this.maybeInterstitial();
     } else {
       sfx.buy();
@@ -966,7 +973,7 @@ export class GameScene extends Phaser.Scene {
   private denied(row: Row, need = 0) {
     sfx.denied();
     const y = row.c.y + this.list.y + 20;
-    this.floatText(BTN_X + BTN_W / 2, y, need > 0 ? `Не хватает ${fmt(need)}` : 'Пока закрыто', '#ffe9c9', 24);
+    this.floatText(BTN_X + BTN_W / 2, y, need > 0 ? t('notEnough', { n: fmt(need) }) : t('locked'), '#ffe9c9', 24);
     this.tweens.add({ targets: row.c, x: { from: 8, to: 0 }, duration: 220, ease: 'Bounce.out' });
   }
 
@@ -1001,7 +1008,7 @@ export class GameScene extends Phaser.Scene {
     this.lastAdAt = Date.now();
     ya.showRewarded(this.adHooks, () => {
       this.state.data.boostUntil = Date.now() + BOOST_SECONDS * 1000;
-      this.toast('🔥 Доход ×2!');
+      this.toast(t('boostToast'));
       this.refreshAll(true);
       this.saveLocal();
     });
@@ -1011,8 +1018,8 @@ export class GameScene extends Phaser.Scene {
 
   private showOfflinePopup(seconds: number, amount: number) {
     this.showRewardPopup({
-      title: 'С возвращением!',
-      sub: `Пока вас не было (${fmtDuration(seconds)}),\nпекари напекли:`,
+      title: t('welcomeTitle'),
+      sub: t('welcomeSub', { d: fmtDuration(seconds) }),
       amount,
       icon: 'bun',
       iconScale: 0.25,
@@ -1073,7 +1080,7 @@ export class GameScene extends Phaser.Scene {
       o.onClose?.();
     };
 
-    mkBtn(745, `▶  Забрать ×${o.adMult}`, 0x8a5cd6, 0x6640a8, () => {
+    mkBtn(745, t('claimX', { n: o.adMult }), 0x8a5cd6, 0x6640a8, () => {
       sfx.click();
       this.lastAdAt = Date.now();
       ya.showRewarded(
@@ -1081,7 +1088,7 @@ export class GameScene extends Phaser.Scene {
         () => close(o.adMult),
       );
     });
-    mkBtn(825, 'Забрать', 0x5fbf4a, 0x3f8f30, () => {
+    mkBtn(825, t('claim'), 0x5fbf4a, 0x3f8f30, () => {
       sfx.click();
       close(1);
       this.maybeInterstitial();
@@ -1187,12 +1194,12 @@ export class GameScene extends Phaser.Scene {
     const frenzy = force ? force === 'frenzy' : this.state.frenzyLeft(now) <= 0 && Math.random() < GOLDEN_FRENZY_CHANCE;
     if (frenzy) {
       this.state.frenzyUntil = now + FRENZY_SECONDS * 1000;
-      this.toast(`⚡ Тап-лихорадка! ×${FRENZY_MULT} на ${FRENZY_SECONDS} сек`);
+      this.toast(t('frenzyToast', { m: FRENZY_MULT, s: FRENZY_SECONDS }));
       this.refreshAll(true);
     } else {
       this.showRewardPopup({
-        title: 'Золотая булочка!',
-        sub: 'Внутри оказался мешок\nсвежих булок:',
+        title: t('goldenTitle'),
+        sub: t('goldenSub'),
         amount: this.state.goldenCoins(now),
         icon: 'bun_gold',
         iconScale: 0.7,
@@ -1298,12 +1305,12 @@ export class GameScene extends Phaser.Scene {
     this.coinsText.setText(fmt(this.state.data.coins));
     this.coinIcon.setX(W / 2 - this.coinsText.width / 2 - 42);
     const r = this.state.rate(now);
-    this.rateText.setText(r > 0 ? `${fmt(r)} в секунду` : 'Купи ученика, чтобы булки пеклись сами');
+    this.rateText.setText(r > 0 ? t('perSec', { n: fmt(r) }) : t('buyFirst'));
     const fl = this.state.frenzyLeft(now);
     this.frenzyText.setVisible(fl > 0);
     this.rateText.setVisible(fl <= 0);
-    if (fl > 0) this.frenzyText.setText(`⚡ Тап ×${FRENZY_MULT} · ${fmtTime(fl)}`);
-    if (this.frenzyWasActive && fl <= 0) this.toast('Лихорадка закончилась');
+    if (fl > 0) this.frenzyText.setText(t('frenzyTimer', { m: FRENZY_MULT, t: fmtTime(fl) }));
+    if (this.frenzyWasActive && fl <= 0) this.toast(t('frenzyEnd'));
     this.frenzyWasActive = fl > 0;
   }
 
@@ -1314,7 +1321,7 @@ export class GameScene extends Phaser.Scene {
     this.hintText.setVisible(!hasIncome);
     const left = this.state.boostLeft(now);
     const active = left > 0;
-    if (this.boostWasActive && !active) this.toast('Буст закончился');
+    if (this.boostWasActive && !active) this.toast(t('boostEnd'));
     this.boostWasActive = active;
     this.drawBoost(active, left);
   }
@@ -1330,11 +1337,11 @@ export class GameScene extends Phaser.Scene {
         if (!force && key === row.lastKey) continue;
         row.lastKey = key;
         row.icon.setText('💪');
-        row.name.setText(`Сильные руки · ур. ${this.state.data.tapLevel + 1}`);
-        row.info.setText(`Сейчас за тап: +${fmt(this.state.tapPower(now))}`);
+        row.name.setText(t('strongHands', { n: this.state.data.tapLevel + 1 }));
+        row.info.setText(t('perTapNow', { n: fmt(this.state.tapPower(now)) }));
         this.setBar(row, null);
         row.barLabel.setText('');
-        this.drawBtn(row, can, `+${fmt(this.state.tapGain() * this.state.mult(now))} за тап`, cost, true);
+        this.drawBtn(row, can, t('perTapGain', { n: fmt(this.state.tapGain() * this.state.mult(now)) }), cost, true);
         continue;
       }
 
@@ -1357,16 +1364,16 @@ export class GameScene extends Phaser.Scene {
       if (!unlocked) {
         row.icon.setText('❔').setAlpha(0.5);
         row.name.setText('???');
-        row.info.setText('Скоро откроется');
+        row.info.setText(t('comingSoon'));
         this.setBar(row, null);
         row.barLabel.setText('');
-        this.drawBtn(row, false, count > 1 ? `Купить ×${count}` : 'Купить', cost, true);
+        this.drawBtn(row, false, count > 1 ? t('buyX', { n: count }) : t('buy'), cost, true);
         continue;
       }
 
       row.icon.setText(def.icon).setAlpha(1);
-      row.name.setText(n > 0 ? `${def.name} · ${n}` : def.name);
-      row.info.setText(n > 0 ? `Сейчас даёт: +${fmt(this.state.producerRate(def))} в сек` : 'Ещё не куплено');
+      row.name.setText(n > 0 ? `${producerName(def.id)} · ${n}` : producerName(def.id));
+      row.info.setText(n > 0 ? t('givesNow', { n: fmt(this.state.producerRate(def)) }) : t('notBought'));
 
       // прогресс до следующего удвоения дохода
       const { prev, next } = milestoneRange(n);
@@ -1377,7 +1384,7 @@ export class GameScene extends Phaser.Scene {
         row.barLabel.setText('');
       }
       const gain = fmt(this.state.producerGain(def, count));
-      this.drawBtn(row, can, count > 1 ? `×${count} · +${gain} в сек` : `+${gain} в сек`, cost, false);
+      this.drawBtn(row, can, count > 1 ? t('gainSecX', { c: count, n: gain }) : t('gainSec', { n: gain }), cost, false);
     }
   }
 

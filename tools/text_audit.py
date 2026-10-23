@@ -1,6 +1,7 @@
 # Проверка, что все надписи помещаются: npm run build && npm run preview, затем
 # PLAYWRIGHT_BROWSERS_PATH=... python3 tools/text_audit.py (нужен python-playwright)
-import asyncio, json, time
+import asyncio, json, time, sys
+LANG = sys.argv[1] if len(sys.argv) > 1 else 'ru'  # ru или en
 from playwright.async_api import async_playwright
 import os, tempfile
 OUT=tempfile.gettempdir()+os.sep
@@ -32,20 +33,20 @@ async def main():
                 if scen=='huge':
                     await ctx.add_init_script("localStorage.setItem('bakery_idle_save_v1',%s)"%json.dumps(json.dumps(huge_save())))
                 pg=await ctx.new_page(); errs=[]; pg.on('pageerror',lambda e:errs.append(str(e)))
-                await pg.goto('http://localhost:4173/'); await pg.wait_for_timeout(2500)
-                L=f'{name}/{scen}'
+                await pg.goto('http://localhost:4173/?lang=' + LANG); await pg.wait_for_timeout(2500)
+                L=f'{LANG}/{name}/{scen}'
                 problems += await pg.evaluate(CHECK, L+'/старт')
-                if scen=='huge' and name=='iphone': await pg.screenshot(path=OUT+'a_offline.png')
+                if scen=='huge' and name=='iphone': await pg.screenshot(path=OUT+LANG+'_offline.png')
                 # закрыть офлайн-окно
                 await pg.evaluate("()=>{const s=%s; if(s.modal){s.modal.destroy(); s.modal=null}}"%S)
                 await pg.evaluate("()=>{const s=%s; s.state.frenzyUntil=Date.now()+10000; s.buyMode='max'; s.refreshAll(true)}"%S)
                 await pg.wait_for_timeout(300)
                 problems += await pg.evaluate(CHECK, L+'/игра')
-                if name=='iphone': await pg.screenshot(path=OUT+f'a_{scen}_main.png')
+                if name=='iphone': await pg.screenshot(path=OUT+f'{LANG}_{scen}_main.png')
                 # прокрутка до конца списка
                 await pg.evaluate("()=>{const s=%s; s.setScroll(99999)}"%S); await pg.wait_for_timeout(200)
                 problems += await pg.evaluate(CHECK, L+'/список')
-                if name=='iphone' and scen=='huge': await pg.screenshot(path=OUT+'a_huge_list.png')
+                if name=='iphone' and scen=='huge': await pg.screenshot(path=OUT+LANG+'_huge_list.png')
                 # все виды заданий
                 for q in [{'type':'taps','target':500,'base':0,'reward':1.2e33,'n':5},{'type':'earn','target':1.23e33,'base':0,'reward':1.2e33,'n':6},
                           {'type':'tapLevel','target':61,'base':0,'reward':1.2e33,'n':7},{'type':'golden','target':2,'base':0,'reward':1.2e33,'n':8},
@@ -57,11 +58,11 @@ async def main():
                     await pg.evaluate("(l)=>{const s=%s; s.state.data.level=l-1; s.state.data.totalEarned=[0,2e3,2.5e4,3e5,4e6,6e7,1e9,2e10,5e11,1.5e13][l-1]*1.01+ (l==1?0:0); if(l==1){s.state.data.level=1} else s.checkLevelUp()}"%S, lvl)
                     await pg.wait_for_timeout(150)
                     problems += await pg.evaluate(CHECK, L+f'/окно уровня {lvl}')
-                    if name=='iphone' and scen=='fresh' and lvl in (4,10): await pg.screenshot(path=OUT+f'a_lvl{lvl}.png')
+                    if name=='iphone' and scen=='fresh' and lvl in (4,10): await pg.screenshot(path=OUT+f'{LANG}_lvl{lvl}.png')
                     await pg.evaluate("()=>{const s=%s; if(s.modal){s.modal.destroy(); s.modal=null}}"%S)
                     await pg.evaluate("()=>{const s=%s; s.showLevelInfo()}"%S); await pg.wait_for_timeout(150)
                     problems += await pg.evaluate(CHECK, L+f'/инфо уровня {lvl}')
-                    if name=='iphone' and scen=='fresh' and lvl==9: await pg.screenshot(path=OUT+'a_info9.png')
+                    if name=='iphone' and scen=='fresh' and lvl==9: await pg.screenshot(path=OUT+LANG+'_info9.png')
                     await pg.evaluate("()=>{const s=%s; if(s.modal){s.modal.destroy(); s.modal=null}}"%S)
                 # золотое окно и тосты
                 await pg.evaluate("()=>{%s.catchGolden(360,400,'coins')}"%S); await pg.wait_for_timeout(200)
@@ -74,13 +75,13 @@ async def main():
                 # находка и коллекция
                 await pg.evaluate("()=>{%s.catchGolden(360,400,'find')}"%S); await pg.wait_for_timeout(200)
                 problems += await pg.evaluate(CHECK, L+'/окно находки')
-                if name=='iphone': await pg.screenshot(path=OUT+f'a_{scen}_find.png')
+                if name=='iphone': await pg.screenshot(path=OUT+f'{LANG}_{scen}_find.png')
                 await pg.evaluate("()=>{const s=%s; if(s.modal){s.modal.destroy(); s.modal=null}}"%S)
                 for fill in ([], 'all'):
                     await pg.evaluate("(f)=>{const s=%s; if(f==='all'){s.state.data.finds=['cookie','pancakes','waffle','toast','baguette','fortune','bagel','cheesecake','creme','mooncake','birthday','honey']} s.showCollection()}"%S, fill)
                     await pg.wait_for_timeout(250)
                     problems += await pg.evaluate(CHECK, L+'/коллекция '+str(fill))
-                    if name=='iphone': await pg.screenshot(path=OUT+f'a_{scen}_coll{"_all" if fill else ""}.png')
+                    if name=='iphone': await pg.screenshot(path=OUT+f'{LANG}_{scen}_coll{"_all" if fill else ""}.png')
                     # длинное описание карточки
                     await pg.evaluate("()=>{const s=%s; const z=s.modal.list.filter(o=>o.type==='Zone'); z[z.length-2].emit('pointerdown'); z[5].emit('pointerdown')}"%S)
                     problems += await pg.evaluate(CHECK, L+'/описание карточки')

@@ -7,7 +7,7 @@
     "dev": "vite --host",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host",
-    "test": "node --experimental-strip-types --no-warnings tests/economy.test.ts && node --experimental-strip-types --no-warnings tests/quests.test.ts",
+    "test": "node --experimental-strip-types --no-warnings tests/economy.test.ts && node --experimental-strip-types --no-warnings tests/quests.test.ts && node --experimental-strip-types --no-warnings tests/i18n.test.ts",
     "zip": "npm run build && cd dist && zip -r ../bakery-yandex.zip ."
   },
   "dependencies": {

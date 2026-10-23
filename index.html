@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-    <title>Булочная империя</title>
+    <title>Bakery Empire</title>
     <style>
       html, body {
         margin: 0;
@@ -22,10 +22,12 @@
         position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
         font: 600 22px sans-serif; color: #6b4226; background: #f3c48f;
       }
+      .spin { font-size: 64px; animation: spin 1.2s ease-in-out infinite; }
+      @keyframes spin { 50% { transform: scale(1.15) rotate(12deg); } }
     </style>
   </head>
   <body>
-    <div id="loader">Разогреваем печь…</div>
+    <div id="loader"><span class="spin">🥐</span></div>
     <div id="game"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
