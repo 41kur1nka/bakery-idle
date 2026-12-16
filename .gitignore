@@ -1,6 +1,7 @@
 node_modules/
 dist/
 *.zip
+promo/
 .DS_Store
 .vite/
 marketing/frames/

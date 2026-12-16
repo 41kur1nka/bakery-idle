@@ -8,10 +8,11 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host",
     "test": "node --experimental-strip-types --no-warnings tests/economy.test.ts && node --experimental-strip-types --no-warnings tests/quests.test.ts && node --experimental-strip-types --no-warnings tests/i18n.test.ts",
-    "zip": "npm run build && rm -f bakery-game.zip && cd dist && zip -r ../bakery-game.zip ."
+    "zip": "npm run build && node -e \"const fs=require('fs'); if(fs.existsSync('bakery-yandex.zip')) fs.unlinkSync('bakery-yandex.zip')\" && powershell -NoProfile -Command \"Compress-Archive -Path dist\\* -DestinationPath bakery-yandex.zip\""
   },
   "dependencies": {
     "@fontsource/rubik": "^5.3.0",
+    "@vkontakte/vk-bridge": "^3.1.0",
     "phaser": "^3.90.0"
   },
   "devDependencies": {

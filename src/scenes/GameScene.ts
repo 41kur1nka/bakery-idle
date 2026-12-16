@@ -10,7 +10,7 @@ import { ensureQuest, questProgress, questText, claimQuest } from '../quests';
 import { t, cap, producerName, levelName, pastryName, findName, rarityName, setLang, getLang } from '../i18n';
 import { createTextures, createUiTextures, ensureBgTexture, ensurePastryTexture, ensureThumb, TEX_SCALE } from '../textures';
 import { sfx, setAdPaused, setMuted } from '../audio';
-import * as ya from '../platform';
+import * as ya from '../yandex';
 
 // Все координаты — в «дизайн-пикселях» 720×1280. Реальный холст в RES раз больше
 // (камера с зумом), чтобы текст и фигуры были чёткими на телефонах.

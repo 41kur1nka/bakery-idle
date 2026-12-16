@@ -4,6 +4,17 @@ let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let muted = false;
 let adPaused = false;
+let windowBlurred = false;
+
+function isSilent() {
+  return adPaused || windowBlurred || document.hidden;
+}
+
+function syncAudioState() {
+  if (!ctx) return;
+  if (isSilent()) ctx.suspend().catch(() => {});
+  else ctx.resume().catch(() => {});
+}
 
 function ensure(): AudioContext | null {
   if (!ctx) {
@@ -17,7 +28,7 @@ function ensure(): AudioContext | null {
       return null;
     }
   }
-  if (ctx.state === 'suspended' && !adPaused && !document.hidden) ctx.resume().catch(() => {});
+  if (ctx.state === 'suspended' && !isSilent()) ctx.resume().catch(() => {});
   return ctx;
 }
 
@@ -29,22 +40,24 @@ export function isMuted() {
   return muted;
 }
 
-/** Во время рекламы и при уходе со вкладки звук обязан молчать. */
+/** Во время рекламы, при уходе со вкладки и потере фокуса звук обязан молчать. */
 export function setAdPaused(p: boolean) {
   adPaused = p;
-  if (!ctx) return;
-  if (p) ctx.suspend().catch(() => {});
-  else if (!document.hidden) ctx.resume().catch(() => {});
+  syncAudioState();
 }
 
-document.addEventListener('visibilitychange', () => {
-  if (!ctx) return;
-  if (document.hidden) ctx.suspend().catch(() => {});
-  else if (!adPaused) ctx.resume().catch(() => {});
+document.addEventListener('visibilitychange', syncAudioState);
+window.addEventListener('blur', () => {
+  windowBlurred = true;
+  syncAudioState();
+});
+window.addEventListener('focus', () => {
+  windowBlurred = false;
+  syncAudioState();
 });
 
 function tone(freq: number, dur: number, type: OscillatorType, vol: number, slideTo?: number, delay = 0) {
-  if (muted || adPaused) return;
+  if (muted || isSilent()) return;
   const c = ensure();
   if (!c || !master) return;
   const t = c.currentTime + delay;
